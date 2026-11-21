@@ -8,6 +8,54 @@ local function numericBounds(limit, step, first)
 		and first + step ~= first and limit + step ~= limit
 end
 
+local function integralCoefficients(multiplier, offset)
+	if multiplier == 0 or math.abs(multiplier) > 2^26 or math.abs(offset) > 2^26 then
+		return nil
+	end
+	local denominator = 1
+	for _ = 1, 17 do
+		if multiplier % 1 == 0 and offset % 1 == 0 then
+			return denominator, multiplier, offset
+		end
+		denominator *= 2
+		multiplier *= 2
+		offset *= 2
+	end
+	return nil
+end
+
+local function exactLinearSum(limit, step, first, sum, denominator, multiplier, offset, distance)
+	-- Integer endpoints and a power-of-two scale make every guest operation exact
+	-- when the absolute total is comfortably within the double mantissa.
+	if math.abs(limit) > 2^26 or math.abs(first) > 2^26 or math.abs(step) > 2^26
+		or limit % 1 ~= 0 or step % 1 ~= 0 or first % 1 ~= 0 then
+		return nil
+	end
+	local count = math.floor(distance) + 1
+	if (sum == 0 and 1 / sum < 0) or (first == 0 and 1 / first < 0) or not (math.abs(sum) < 2^52) then
+		return nil
+	end
+	local scaledSum = sum * denominator
+	local originalDenominator = denominator
+	while scaledSum % 1 ~= 0 do
+		if denominator == 65536 then
+			return nil
+		end
+		scaledSum *= 2
+		denominator *= 2
+	end
+	local factor = denominator / originalDenominator
+	multiplier *= factor
+	offset *= factor
+	local last = first + (count - 1) * step
+	local largest = math.max(math.abs(first), math.abs(last))
+	if math.abs(scaledSum) + count * (largest * math.abs(multiplier) + math.abs(offset)) >= 2^52 then
+		return nil
+	end
+	local indexSum = ((first + last) * 0.5) * count
+	return (scaledSum + indexSum * multiplier + count * offset) / denominator, last
+end
+
 local function accumulator(base, dest)
 	return function(registers)
 		local limit, step, first = registers[base], registers[base + 1], registers[base + 2]
@@ -15,6 +63,16 @@ local function accumulator(base, dest)
 		if type(sum) ~= "number" or not numericBounds(limit, step, first) then
 			return false
 		end
+		local distance = (limit - first) / step
+		if distance >= 31 then
+			local total, finalIndex = exactLinearSum(limit, step, first, sum, 1, 1, 0, distance)
+			if finalIndex ~= nil then
+				registers[dest] = total
+				registers[base + 2] = finalIndex + step
+				return true
+			end
+		end
+
 		local last
 		for index = first, limit, step do
 			sum += index
@@ -29,12 +87,27 @@ local function accumulator(base, dest)
 end
 
 local function scaledAccumulator(base, dest, temp, scale)
+	local denominator, multiplier, offset
+	if scale ~= nil then
+		denominator, multiplier, offset = integralCoefficients(scale, 0)
+	end
 	return function(registers)
 		local limit, step, first = registers[base], registers[base + 1], registers[base + 2]
 		local sum = registers[dest]
 		if type(sum) ~= "number" or not numericBounds(limit, step, first) then
 			return false
 		end
+		local distance = (limit - first) / step
+		if denominator and distance >= 31 then
+			local total, finalIndex = exactLinearSum(limit, step, first, sum, denominator, multiplier, offset, distance)
+			if finalIndex ~= nil then
+				registers[temp] = finalIndex * scale
+				registers[dest] = total
+				registers[base + 2] = finalIndex + step
+				return true
+			end
+		end
+
 		local last, term
 		if scale ~= nil then
 			for index = first, limit, step do
@@ -69,7 +142,19 @@ local function arrayAccumulator(base, dest, temp, source)
 		end
 
 		local last, term
-		for index = first, limit, step do
+		local start = first
+		if step == 1 and math.abs(first) < 2^52 and math.abs(limit) < 2^52 and first % 1 == 0 then
+			for index = first, limit - 3, 4 do
+				local a, b, c, d = values[index], values[index + 1], values[index + 2], values[index + 3]
+				if type(a) ~= "number" or type(b) ~= "number" or type(c) ~= "number" or type(d) ~= "number" then
+					break
+				end
+				sum = sum + a + b + c + d
+				last, term = index + 3, d
+				start = index + 4
+			end
+		end
+		for index = start, limit, step do
 			local value = values[index]
 			if type(value) ~= "number" then
 				-- Resume the ordinary loop at the first read that could require a callback or raise.
@@ -94,12 +179,26 @@ local function arrayAccumulator(base, dest, temp, source)
 end
 
 local function affineAccumulator(base, dest, temp, termReg, scale, shift, subtract)
+	local denominator, multiplier, offset = integralCoefficients(scale, if subtract then -shift else shift)
 	return function(registers)
 		local limit, step, first = registers[base], registers[base + 1], registers[base + 2]
 		local sum = registers[dest]
 		if type(sum) ~= "number" or not numericBounds(limit, step, first) then
 			return false
 		end
+		local distance = (limit - first) / step
+		if denominator and distance >= 31 then
+			local total, finalIndex = exactLinearSum(limit, step, first, sum, denominator, multiplier, offset, distance)
+			if finalIndex ~= nil then
+				local product = finalIndex * scale
+				registers[temp] = product
+				registers[termReg] = if subtract then product - shift else product + shift
+				registers[dest] = total
+				registers[base + 2] = finalIndex + step
+				return true
+			end
+		end
+
 		local last, product, term
 		if subtract then
 			for index = first, limit, step do
@@ -292,8 +391,114 @@ end
 
 local LOAD_COMPARE_RIGHT, LOAD_COMPARE_LEFT, MUL_ADD_MOD = 95, 96, 97
 
+local function bindBranchBody(body)
+	local runners = table.create(#body)
+	for pc, instruction in body do
+		local op, a, b, c, d, e, f, g = unpack(instruction)
+		local nextPc = pc + 1
+		if op == LOAD_COMPARE_RIGHT then
+			runners[pc] = function(r)
+				r[a] = c
+				return if not (r[b] < c) then d else nextPc + 1
+			end
+		elseif op == LOAD_COMPARE_LEFT then
+			runners[pc] = function(r)
+				r[a] = c
+				return if not (c < r[b]) then d else nextPc + 1
+			end
+		elseif op == MUL_ADD_MOD then
+			runners[pc] = function(r)
+				local product = r[b] * c
+				r[a] = product
+				local shifted = product + e
+				r[d] = shifted
+				r[f] = shifted % g
+				return nextPc + 2
+			end
+		elseif op == 23 then
+			runners[pc] = function() return c end
+		elseif op == 27 then
+			runners[pc] = function(r) return if r[a] == r[b] then c else nextPc end
+		elseif op == 28 then
+			runners[pc] = function(r) return if r[a] <= r[b] then c else nextPc end
+		elseif op == 29 then
+			runners[pc] = function(r) return if r[a] < r[b] then c else nextPc end
+		elseif op == 30 then
+			runners[pc] = function(r) return if r[a] ~= r[b] then c else nextPc end
+		elseif op == 31 then
+			runners[pc] = function(r) return if not (r[a] <= r[b]) then c else nextPc end
+		elseif op == 32 then
+			runners[pc] = function(r) return if not (r[a] < r[b]) then c else nextPc end
+		elseif op == 77 then
+			runners[pc] = function(r) return if (r[a] == b) ~= d then c else nextPc end
+		elseif op == 5 then
+			runners[pc] = function(r)
+				r[a] = c
+				return nextPc
+			end
+		elseif op == 6 then
+			runners[pc] = function(r)
+				r[a] = r[b]
+				return nextPc
+			end
+		elseif op == 33 then
+			runners[pc] = function(r)
+				r[a] = r[b] + r[c]
+				return nextPc
+			end
+		elseif op == 34 then
+			runners[pc] = function(r)
+				r[a] = r[b] - r[c]
+				return nextPc
+			end
+		elseif op == 35 then
+			runners[pc] = function(r)
+				r[a] = r[b] * r[c]
+				return nextPc
+			end
+		elseif op == 36 then
+			runners[pc] = function(r)
+				r[a] = r[b] / r[c]
+				return nextPc
+			end
+		elseif op == 37 then
+			runners[pc] = function(r)
+				r[a] = r[b] % r[c]
+				return nextPc
+			end
+		elseif op == 39 then
+			runners[pc] = function(r)
+				r[a] = r[b] + c
+				return nextPc
+			end
+		elseif op == 40 then
+			runners[pc] = function(r)
+				r[a] = r[b] - c
+				return nextPc
+			end
+		elseif op == 41 then
+			runners[pc] = function(r)
+				r[a] = r[b] * c
+				return nextPc
+			end
+		elseif op == 42 then
+			runners[pc] = function(r)
+				r[a] = r[b] / c
+				return nextPc
+			end
+		else
+			runners[pc] = function(r)
+				r[a] = r[b] % c
+				return nextPc
+			end
+		end
+	end
+	return runners
+end
+
 local function branchedRegion(base, body, inputs)
 	local indexReg = base + 2
+	local runners = bindBranchBody(body)
 	local length = #body
 	return function(registers)
 		local limit, step, first = registers[base], registers[base + 1], registers[indexReg]
@@ -311,63 +516,7 @@ local function branchedRegion(base, body, inputs)
 			registers[indexReg] = index
 			local pc = 1
 			while pc <= length do
-				local instruction = body[pc]
-				local op, a, b, c = instruction[1], instruction[2], instruction[3], instruction[4]
-				pc += 1
-				if op == LOAD_COMPARE_RIGHT then
-					registers[a] = c
-					pc = if not (registers[b] < c) then instruction[5] else pc + 1
-				elseif op == LOAD_COMPARE_LEFT then
-					registers[a] = c
-					pc = if not (c < registers[b]) then instruction[5] else pc + 1
-				elseif op == MUL_ADD_MOD then
-					local product = registers[b] * c
-					registers[a] = product
-					local shifted = product + instruction[6]
-					registers[instruction[5]] = shifted
-					registers[instruction[7]] = shifted % instruction[8]
-					pc += 2
-				elseif op == 32 then
-					if not (registers[a] < registers[b]) then pc = c end
-				elseif op == 23 then
-					pc = c
-				elseif op == 5 then
-					registers[a] = c
-				elseif op == 43 then
-					registers[a] = registers[b] % c
-				elseif op == 77 then
-					if (registers[a] == b) ~= instruction[5] then pc = c end
-				elseif op == 33 then
-					registers[a] = registers[b] + registers[c]
-				elseif op == 34 then
-					registers[a] = registers[b] - registers[c]
-				elseif op == 39 then
-					registers[a] = registers[b] + c
-				elseif op == 41 then
-					registers[a] = registers[b] * c
-				elseif op == 6 then
-					registers[a] = registers[b]
-				elseif op == 27 then
-					if registers[a] == registers[b] then pc = c end
-				elseif op == 28 then
-					if registers[a] <= registers[b] then pc = c end
-				elseif op == 29 then
-					if registers[a] < registers[b] then pc = c end
-				elseif op == 30 then
-					if registers[a] ~= registers[b] then pc = c end
-				elseif op == 31 then
-					if not (registers[a] <= registers[b]) then pc = c end
-				elseif op == 35 then
-					registers[a] = registers[b] * registers[c]
-				elseif op == 36 then
-					registers[a] = registers[b] / registers[c]
-				elseif op == 37 then
-					registers[a] = registers[b] % registers[c]
-				elseif op == 40 then
-					registers[a] = registers[b] - c
-				else
-					registers[a] = registers[b] / c
-				end
+				pc = runners[pc](registers)
 			end
 			last = index
 		end

@@ -1,6 +1,7 @@
 --!optimize 2
 local Loader = require("./Loader")
 local NumericLoops = require("./NumericLoops")
+local CallKernels = require("./CallKernels")
 local create, move, pack, unpack, clone = table.create, table.move, table.pack, table.unpack, table.clone
 local resume, yield = coroutine.resume, coroutine.yield
 
@@ -42,6 +43,7 @@ end
 
 local EMPTY = table.freeze({})
 local optimizedLoops = setmetatable({}, {__mode = "k"})
+local optimizedCalls = setmetatable({}, {__mode = "k"})
 local introspectionModules = setmetatable({}, {__mode = "k"})
 local frames = setmetatable({}, {__mode = "kv"})
 local hostGetfenv, hostSetfenv = getfenv, setfenv
@@ -103,12 +105,14 @@ local function usesEnvironments(proto)
 end
 local function prepare(module)
 	if optimizedLoops[module] == nil then
-		local loops, introspection = {}, false
+		local loops, calls, introspection = {}, {}, false
 		for _, proto in module.protos do
 			loops[proto] = NumericLoops.analyze(proto)
+			calls[proto] = CallKernels.analyze(proto)
 			introspection = introspection or usesEnvironments(proto)
 		end
 		optimizedLoops[module] = loops
+		optimizedCalls[module] = calls
 		introspectionModules[module] = introspection
 	end
 	return module
@@ -151,6 +155,18 @@ local function forNumber(value, part)
 end
 
 local ITERATION_RESULT = table.freeze({})
+local ITERATION_BOUNDARY = table.freeze({-1})
+
+-- A protected host loop runs one guest body at a time up to this boundary.
+local function iterationCode(code, first, finish)
+	return setmetatable({}, {
+		__index = function(rows, pc)
+			local row = if pc >= first and pc < finish then code[pc] else ITERATION_BOUNDARY
+			rows[pc] = row
+			return row
+		end,
+	})
+end
 local function generalizedNext(thread, count)
 	local args = EMPTY
 	while true do
@@ -168,18 +184,24 @@ local function generalizedNext(thread, count)
 end
 
 -- The host loop handles __iter, __call, and protected metatables.
-local function generalizedIterator(iterator, state, control)
+local function generalizedIterator(iterator, state, control, visit)
 	for v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, v40, v41, v42, v43, v44, v45, v46, v47, v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85, v86, v87, v88, v89, v90, v91, v92, v93, v94, v95, v96, v97, v98, v99, v100, v101, v102, v103, v104, v105, v106, v107, v108, v109, v110, v111, v112, v113, v114, v115, v116, v117, v118, v119, v120, v121, v122, v123, v124, v125, v126, v127, v128, v129, v130, v131, v132, v133, v134, v135, v136, v137, v138, v139, v140, v141, v142, v143, v144, v145, v146, v147, v148, v149, v150, v151, v152, v153, v154, v155, v156, v157, v158, v159, v160, v161, v162, v163, v164, v165, v166, v167, v168, v169, v170, v171, v172, v173, v174, v175, v176, v177, v178, v179, v180, v181, v182, v183, v184, v185, v186, v187, v188, v189, v190, v191, v192, v193, v194, v195 in iterator, state, control do
-		yield(ITERATION_RESULT, {v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, v40, v41, v42, v43, v44, v45, v46, v47, v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85, v86, v87, v88, v89, v90, v91, v92, v93, v94, v95, v96, v97, v98, v99, v100, v101, v102, v103, v104, v105, v106, v107, v108, v109, v110, v111, v112, v113, v114, v115, v116, v117, v118, v119, v120, v121, v122, v123, v124, v125, v126, v127, v128, v129, v130, v131, v132, v133, v134, v135, v136, v137, v138, v139, v140, v141, v142, v143, v144, v145, v146, v147, v148, v149, v150, v151, v152, v153, v154, v155, v156, v157, v158, v159, v160, v161, v162, v163, v164, v165, v166, v167, v168, v169, v170, v171, v172, v173, v174, v175, v176, v177, v178, v179, v180, v181, v182, v183, v184, v185, v186, v187, v188, v189, v190, v191, v192, v193, v194, v195})
+		if visit({v1, v2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, v40, v41, v42, v43, v44, v45, v46, v47, v48, v49, v50, v51, v52, v53, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85, v86, v87, v88, v89, v90, v91, v92, v93, v94, v95, v96, v97, v98, v99, v100, v101, v102, v103, v104, v105, v106, v107, v108, v109, v110, v111, v112, v113, v114, v115, v116, v117, v118, v119, v120, v121, v122, v123, v124, v125, v126, v127, v128, v129, v130, v131, v132, v133, v134, v135, v136, v137, v138, v139, v140, v141, v142, v143, v144, v145, v146, v147, v148, v149, v150, v151, v152, v153, v154, v155, v156, v157, v158, v159, v160, v161, v162, v163, v164, v165, v166, v167, v168, v169, v170, v171, v172, v173, v174, v175, v176, v177, v178, v179, v180, v181, v182, v183, v184, v185, v186, v187, v188, v189, v190, v191, v192, v193, v194, v195}) then return end
 	end
 end
 
-local function prepareGeneric(registers, a, iterator, count)
+local function iterateFew(iterator, state, control, visit)
+	for a, b, c, d in iterator, state, control do
+		if visit(nil, a, b, c, d) then return end
+	end
+end
+
+local function prepareGeneric(registers, a, iterator, count, sameThread)
 	local kind = type(iterator)
 	local meta = getmetatable(iterator)
 	if kind == "table" and meta == nil then
 		registers[a], registers[a + 1], registers[a + 2] = next, iterator, nil
-		return
+		return false
 	end
 	if kind == "table" and type(meta) == "table" and pcall(setmetatable, iterator, meta) then
 		local iter = rawget(meta, "__iter")
@@ -190,18 +212,22 @@ local function prepareGeneric(registers, a, iterator, count)
 		elseif rawget(meta, "__call") == nil then
 			registers[a], registers[a + 1], registers[a + 2] = next, iterator, nil
 		end
-		return
+		return false
 	end
 	if kind ~= "table" and kind ~= "userdata" then
 		error("attempt to iterate over a " .. typeof(iterator) .. " value", 0)
 	end
+	if sameThread then return true end
 	local state, control = registers[a + 1], registers[a + 2]
 	local thread = coroutine.create(function()
-		generalizedIterator(iterator, state, control)
+		generalizedIterator(iterator, state, control, function(values)
+			yield(ITERATION_RESULT, values)
+		end)
 	end)
 	registers[a], registers[a + 1], registers[a + 2] = function()
 		return generalizedNext(thread, count)
 	end, nil, nil
+	return false
 end
 
 local function emptyTableShape(arraySize, capacity)
@@ -233,6 +259,7 @@ local function load(input, environment, options)
 	prepare(module)
 	local loopPlans = if trace then EMPTY else optimizedLoops[module]
 	local virtualEnvironments = introspectionModules[module]
+	local callPlans = if trace or virtualEnvironments then EMPTY else optimizedCalls[module]
 	local threadEnvironments = if virtualEnvironments then setmetatable({}, {__mode = "k"}) else nil
 	local function threadEnvironment(replacement)
 		local thread = coroutine.running()
@@ -250,10 +277,18 @@ local function load(input, environment, options)
 	local alive = true
 	local wrap
 
-	local function execute(proto, upvalues, registers, passed, debugging, frame)
+	local function returnIfAlive(...)
+		if alive then return ... end
+		return
+	end
+
+	local function execute(proto, upvalues, registers, passed, debugging, frame, iteration)
 		local code, loops = proto.code, loopPlans[proto]
 		local pc, top = 1, proto.maxstacksize
 		local open
+		if iteration then
+			code, pc, top, open = iteration[1], iteration[2], iteration[3], iteration[4]
+		end
 		while alive do
 			local ins = code[pc]
 			local op, a = ins[1], ins[2]
@@ -268,358 +303,352 @@ local function load(input, environment, options)
 			end
 			pc += 1
 
-			if op < 35 then
-				if op < 19 then
-					if op < 11 then
-						if op < 7 then
-							if op == 0 then -- NOP
-							elseif op == 3 then -- LOADB with skip
-								registers[a] = ins[5]
-								pc = ins[6]
-							elseif op == 5 then -- LOADK
-								registers[a] = ins[5]
-							else -- MOVE
-								registers[a] = registers[ins[3]]
+			if op < 33 then
+				if op < 16 then
+					if op < 10 then
+						if op == 9 then -- GETUPVAL
+							local cell = upvalues[ins[3]]
+							registers[a] = cell[1][cell[2]]
+						elseif op == 6 then -- MOVE
+							registers[a] = registers[ins[3]]
+						elseif op == 5 then -- LOADK
+							registers[a] = ins[5]
+						elseif op == 0 then -- NOP
+						elseif op == 3 then -- LOADB with skip
+							registers[a] = ins[5]
+							pc = ins[6]
+						elseif op == 7 then -- GETGLOBAL
+							local key = ins[5]
+							local value = extensions[key]
+							if value == nil then value = (if frame then frame.env else env)[key] end
+							if frame and key == "getfenv" and value == hostGetfenv then
+								value = guestGetfenv
+							elseif frame and key == "setfenv" and value == hostSetfenv then
+								value = guestSetfenv
 							end
-						else
-							if op == 7 then -- GETGLOBAL
-								local key = ins[5]
-								local value = extensions[key]
-								if value == nil then value = (if frame then frame.env else env)[key] end
-								if frame and key == "getfenv" and value == hostGetfenv then
-									value = guestGetfenv
-								elseif frame and key == "setfenv" and value == hostSetfenv then
-									value = guestSetfenv
-								end
-								registers[a] = value
-							elseif op == 8 then -- SETGLOBAL
-								(if frame then frame.env else env)[ins[5]] = registers[a]
-							elseif op == 9 then -- GETUPVAL
-								local cell = upvalues[ins[3]]
-								registers[a] = cell[1][cell[2]]
-							else -- SETUPVAL
-								local cell = upvalues[ins[3]]
-								cell[1][cell[2]] = registers[a]
-							end
+							registers[a] = value
+						elseif op == -1 then -- Protected iterator continuation
+							iteration[3], iteration[4], iteration[5] = top, open, pc - 1
+							return ITERATION_BOUNDARY
+						else -- SETGLOBAL
+							(if frame then frame.env else env)[ins[5]] = registers[a]
 						end
 					else
-						if op < 15 then
-							if op == 11 then -- CLOSEUPVALS
-								if open then closeCells(open, a) end
-							elseif op == 12 then -- GETIMPORT
-								local key, key1, key2 = ins[5], ins[7], ins[8]
-								local cached = if importCache then importCache[ins] else nil
-								local value
-								if cached then
-									value = cached[1]
-								elseif staticImports then
-									value = staticImports[key]
-									if key1 ~= nil and value ~= nil then value = value[key1] end
-									if key2 ~= nil and value ~= nil then value = value[key2] end
-									importCache[ins] = {value}
-								else
-									value = extensions[key]
-									if value == nil then value = (if frame then frame.env else env)[key] end
-									if key1 ~= nil then value = value[key1] end
-									if key2 ~= nil then value = value[key2] end
-								end
-								if frame and key1 == nil then
-									if key == "getfenv" and value == hostGetfenv then
-										value = guestGetfenv
-									elseif key == "setfenv" and value == hostSetfenv then
-										value = guestSetfenv
-									end
-								end
-								registers[a] = value
-							elseif op == 13 then -- GETTABLE
-								registers[a] = registers[ins[3]][registers[ins[4]]]
-							else -- SETTABLE
-								registers[ins[3]][registers[ins[4]]] = registers[a]
+						if op == 15 then -- GETTABLEKS
+							registers[a] = registers[ins[3]][ins[5]]
+						elseif op == 13 then -- GETTABLE
+							registers[a] = registers[ins[3]][registers[ins[4]]]
+						elseif op == 10 then -- SETUPVAL
+							local cell = upvalues[ins[3]]
+							cell[1][cell[2]] = registers[a]
+						elseif op == 12 then -- GETIMPORT
+							local key, key1, key2 = ins[5], ins[7], ins[8]
+							local cached = if importCache then importCache[ins] else nil
+							local value
+							if cached then
+								value = cached[1]
+							elseif staticImports then
+								value = staticImports[key]
+								if key1 ~= nil and value ~= nil then value = value[key1] end
+								if key2 ~= nil and value ~= nil then value = value[key2] end
+								importCache[ins] = {value}
+							else
+								value = extensions[key]
+								if value == nil then value = (if frame then frame.env else env)[key] end
+								if key1 ~= nil then value = value[key1] end
+								if key2 ~= nil then value = value[key2] end
 							end
-						else
-							if op == 15 then -- GETTABLEKS
-								registers[a] = registers[ins[3]][ins[5]]
-							elseif op == 16 then -- SETTABLEKS
-								registers[ins[3]][ins[5]] = registers[a]
-							elseif op == 17 then -- GETTABLEN
-								registers[a] = registers[ins[3]][ins[4]]
-							else -- SETTABLEN
-								registers[ins[3]][ins[4]] = registers[a]
+							if frame and key1 == nil then
+								if key == "getfenv" and value == hostGetfenv then
+									value = guestGetfenv
+								elseif key == "setfenv" and value == hostSetfenv then
+									value = guestSetfenv
+								end
 							end
+							registers[a] = value
+						elseif op == 14 then -- SETTABLE
+							registers[ins[3]][registers[ins[4]]] = registers[a]
+						else -- CLOSEUPVALS
+							if open then closeCells(open, a) end
 						end
 					end
 				else
-					if op < 27 then
-						if op < 23 then
-							if op == 19 then -- NEWCLOSURE / DUPCLOSURE
-								local child, captures = ins[5], ins[7]
-								local key = ins[8]
-								local closureEnvironment = if frame then frame.env else env
-								local canReuse = key ~= nil and reuseClosures and closureEnvironment == env
-								local cached = if canReuse then closureCache[key] else nil
-								if cached and frame and frames[cached[1]].env ~= env then
-									canReuse, cached = false, nil
+					if op < 23 then
+						if op == 22 then -- RETURN
+							if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
+							if open then closeCells(open, 1) end
+							if not alive then return end
+							local b = ins[3]
+							if b == 2 then
+								return registers[a]
+							elseif b == 1 then
+								return
+							elseif b == 3 then
+								return registers[a], registers[a + 1]
+							elseif b == 4 then
+								return registers[a], registers[a + 1], registers[a + 2]
+							end
+							return unpack(registers, a, if b == 0 then top else a + b - 2)
+						elseif op == 21 then -- CALL
+							if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
+							local f, b, c = registers[a], ins[3], ins[4]
+							if c == 2 then
+								if b == 2 then
+									registers[a] = f(registers[a + 1])
+								elseif b == 3 then
+									registers[a] = f(registers[a + 1], registers[a + 2])
+								elseif b == 1 then
+									registers[a] = f()
+								elseif b == 4 then
+									registers[a] = f(registers[a + 1], registers[a + 2], registers[a + 3])
+								else
+									registers[a] = f(unpack(registers, a + 1, if b == 0 then top else a + b - 1))
 								end
-								local match = cached ~= nil
-								if match then
-									registers[a] = cached[1]
-									local captured = cached[2]
-									for i = 1, child.nups do
-										local capture, cell = captures[i], captured[i]
-										if capture[1] == 0 then
-											if not rawequal(cell[1][cell[2]], registers[capture[2]]) then
-												match = false
-												break
-											end
-										elseif not rawequal(cell, upvalues[capture[2]]) then
+							elseif c == 1 then
+								if b == 2 then
+									f(registers[a + 1])
+								elseif b == 3 then
+									f(registers[a + 1], registers[a + 2])
+								elseif b == 1 then
+									f()
+								elseif b == 4 then
+									f(registers[a + 1], registers[a + 2], registers[a + 3])
+								else
+									f(unpack(registers, a + 1, if b == 0 then top else a + b - 1))
+								end
+							elseif c == 3 then
+								registers[a], registers[a + 1] = fromArguments(f, registers, a, b, top)
+							elseif c == 4 then
+								registers[a], registers[a + 1], registers[a + 2] = fromArguments(f, registers, a, b, top)
+							else
+								-- Open captures can observe writes to the result registers.
+								if c == 0 and not debugging and open == nil then
+									local finish = code[pc]
+									if finish[1] == 22 and finish[2] == a and finish[3] == 0 then
+										return returnIfAlive(fromArguments(f, registers, a, b, top))
+									end
+								end
+								local values = pack(fromArguments(f, registers, a, b, top))
+								if c == 0 then
+									top = a + values.n - 1
+									move(values, 1, values.n, a, registers)
+								else
+									move(values, 1, c - 1, a, registers)
+								end
+							end
+						elseif op == 16 then -- SETTABLEKS
+							registers[ins[3]][ins[5]] = registers[a]
+						elseif op == 17 then -- GETTABLEN
+							registers[a] = registers[ins[3]][ins[4]]
+						elseif op == 20 then -- NAMECALL
+							local receiver, key = registers[ins[3]], ins[5]
+							registers[a + 1] = receiver
+							if nativeNamecall then
+								local call = code[pc]
+								local b, c = call[3], call[4]
+								local result = pack(nativeNamecall(key, unpack(registers, a + 1, if b == 0 then top else a + b - 1)))
+								if result[1] == true then
+									if c == 0 then
+										top = a + result.n - 2
+										move(result, 2, result.n, a, registers)
+									else
+										move(result, 2, c, a, registers)
+									end
+									pc += 1
+									continue
+								end
+							end
+							local method = receiver[key]
+							if method == nil then error(string.format("attempt to call missing method '%s' of %s", tostring(key), typeof(receiver)), 0) end
+							registers[a] = method
+						elseif op == 19 then -- NEWCLOSURE / DUPCLOSURE
+							local child, captures = ins[5], ins[7]
+							local key = ins[8]
+							local closureEnvironment = if frame then frame.env else env
+							local canReuse = key ~= nil and reuseClosures and closureEnvironment == env
+							local cached = if canReuse then closureCache[key] else nil
+							if cached and frame and frames[cached[1]].env ~= env then
+								canReuse, cached = false, nil
+							end
+							local match = cached ~= nil
+							if match then
+								registers[a] = cached[1]
+								local captured = cached[2]
+								for i = 1, child.nups do
+									local capture, cell = captures[i], captured[i]
+									if capture[1] == 0 then
+										if not rawequal(cell[1][cell[2]], registers[capture[2]]) then
 											match = false
 											break
 										end
+									elseif not rawequal(cell, upvalues[capture[2]]) then
+										match = false
+										break
 									end
 								end
-								if not match then
-									local captured = if child.nups == 0 then EMPTY else create(child.nups)
-									local fn = wrap(child, captured, closureEnvironment)
-									registers[a] = fn
-									for i = 1, child.nups do
-										local capture = captures[i]
-										local kind, source = capture[1], capture[2]
-										local cell
-										if kind == 0 then
-											cell = {nil, 3, registers[source]}
-											cell[1] = cell
-										elseif kind == 1 then
-											if not open then open = {} end
-											cell = open[source]
-											if not cell then
-												cell = {registers, source}
-												open[source] = cell
-											end
-										else
-											cell = upvalues[source]
-										end
-										captured[i] = cell
-									end
-									if canReuse and cached == nil then
-										closureCache[key] = {fn, captured}
-									end
-								end
-							elseif op == 20 then -- NAMECALL
-								local receiver, key = registers[ins[3]], ins[5]
-								registers[a + 1] = receiver
-								if nativeNamecall then
-									local call = code[pc]
-									local b, c = call[3], call[4]
-									local result = pack(nativeNamecall(key, unpack(registers, a + 1, if b == 0 then top else a + b - 1)))
-									if result[1] == true then
-										if c == 0 then
-											top = a + result.n - 2
-											move(result, 2, result.n, a, registers)
-										else
-											move(result, 2, c, a, registers)
-										end
-										pc += 1
-										continue
-									end
-								end
-								local method = receiver[key]
-								if method == nil then error(string.format("attempt to call missing method '%s' of %s", key, typeof(receiver)), 0) end
-								registers[a] = method
-							elseif op == 21 then -- CALL
-								if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
-								local f, b, c = registers[a], ins[3], ins[4]
-								if c == 2 then
-									if b == 2 then
-										registers[a] = f(registers[a + 1])
-									elseif b == 3 then
-										registers[a] = f(registers[a + 1], registers[a + 2])
-									elseif b == 1 then
-										registers[a] = f()
-									elseif b == 4 then
-										registers[a] = f(registers[a + 1], registers[a + 2], registers[a + 3])
-									else
-										registers[a] = f(unpack(registers, a + 1, if b == 0 then top else a + b - 1))
-									end
-								elseif c == 1 then
-									if b == 2 then
-										f(registers[a + 1])
-									elseif b == 3 then
-										f(registers[a + 1], registers[a + 2])
-									elseif b == 1 then
-										f()
-									elseif b == 4 then
-										f(registers[a + 1], registers[a + 2], registers[a + 3])
-									else
-										f(unpack(registers, a + 1, if b == 0 then top else a + b - 1))
-									end
-								elseif c == 3 then
-									registers[a], registers[a + 1] = fromArguments(f, registers, a, b, top)
-								elseif c == 4 then
-									registers[a], registers[a + 1], registers[a + 2] = fromArguments(f, registers, a, b, top)
-								else
-									local values = pack(fromArguments(f, registers, a, b, top))
-									if c == 0 then
-										top = a + values.n - 1
-										move(values, 1, values.n, a, registers)
-									else
-										move(values, 1, c - 1, a, registers)
-									end
-								end
-							else -- RETURN
-								if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
-								if open then closeCells(open, 1) end
-								if not alive then return end
-								local b = ins[3]
-								if b == 2 then
-									return registers[a]
-								elseif b == 1 then
-									return
-								elseif b == 3 then
-									return registers[a], registers[a + 1]
-								elseif b == 4 then
-									return registers[a], registers[a + 1], registers[a + 2]
-								end
-								return unpack(registers, a, if b == 0 then top else a + b - 2)
 							end
-						else
-							if op == 23 then -- JUMP
-								pc = ins[6]
+							if not match then
+								local captured = if child.nups == 0 then EMPTY else create(child.nups)
+								local fn = wrap(child, captured, closureEnvironment)
+								registers[a] = fn
+								for i = 1, child.nups do
+									local capture = captures[i]
+									local kind, source = capture[1], capture[2]
+									local cell
+									if kind == 0 then
+										cell = {nil, 3, registers[source]}
+										cell[1] = cell
+									elseif kind == 1 then
+										if not open then open = {} end
+										cell = open[source]
+										if not cell then
+											cell = {registers, source}
+											open[source] = cell
+										end
+									else
+										cell = upvalues[source]
+									end
+									captured[i] = cell
+								end
+								if canReuse and cached == nil then
+									closureCache[key] = {fn, captured}
+								end
+							end
+						else -- SETTABLEN
+							registers[ins[3]][ins[4]] = registers[a]
+						end
+					else
+						if op < 29 then
+							if op == 28 then -- JUMPIFLE
+								if registers[a] <= registers[ins[3]] then pc = ins[6] end
 							elseif op == 24 then -- JUMPBACK / JUMPX
 								if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
 								pc = ins[6]
+							elseif op == 23 then -- JUMP
+								pc = ins[6]
 							elseif op == 25 then -- JUMPIF
 								if registers[a] then pc = ins[6] end
-							else -- JUMPIFNOT
+							elseif op == 26 then -- JUMPIFNOT
 								if not registers[a] then pc = ins[6] end
-							end
-						end
-					else
-						if op < 31 then
-							if op == 27 then -- JUMPIFEQ
+							else -- JUMPIFEQ
 								if registers[a] == registers[ins[3]] then pc = ins[6] end
-							elseif op == 28 then -- JUMPIFLE
-								if registers[a] <= registers[ins[3]] then pc = ins[6] end
-							elseif op == 29 then -- JUMPIFLT
-								if registers[a] < registers[ins[3]] then pc = ins[6] end
-							else -- JUMPIFNOTEQ
-								if registers[a] ~= registers[ins[3]] then pc = ins[6] end
 							end
 						else
-							if op == 31 then -- JUMPIFNOTLE
-								if not (registers[a] <= registers[ins[3]]) then pc = ins[6] end
+							if op == 29 then -- JUMPIFLT
+								if registers[a] < registers[ins[3]] then pc = ins[6] end
 							elseif op == 32 then -- JUMPIFNOTLT
 								if not (registers[a] < registers[ins[3]]) then pc = ins[6] end
-							elseif op == 33 then -- ADD
-								registers[a] = registers[ins[3]] + registers[ins[4]]
-							else -- SUB
-								registers[a] = registers[ins[3]] - registers[ins[4]]
+							elseif op == 30 then -- JUMPIFNOTEQ
+								if registers[a] ~= registers[ins[3]] then pc = ins[6] end
+							else -- JUMPIFNOTLE
+								if not (registers[a] <= registers[ins[3]]) then pc = ins[6] end
 							end
 						end
 					end
 				end
 			else
-				if op < 51 then
-					if op < 43 then
-						if op < 39 then
-							if op == 35 then -- MUL
-								registers[a] = registers[ins[3]] * registers[ins[4]]
-							elseif op == 36 then -- DIV
-								registers[a] = registers[ins[3]] / registers[ins[4]]
-							elseif op == 37 then -- MOD
-								registers[a] = registers[ins[3]] % registers[ins[4]]
-							else -- POW
-								registers[a] = registers[ins[3]] ^ registers[ins[4]]
-							end
-						else
-							if op == 39 then -- ADDK
-								registers[a] = registers[ins[3]] + ins[5]
-							elseif op == 40 then -- SUBK
-								registers[a] = registers[ins[3]] - ins[5]
-							elseif op == 41 then -- MULK
-								registers[a] = registers[ins[3]] * ins[5]
-							else -- DIVK
-								registers[a] = registers[ins[3]] / ins[5]
-							end
-						end
-					else
-						if op < 47 then
-							if op == 43 then -- MODK
-								registers[a] = registers[ins[3]] % ins[5]
+				if op < 44 then
+					if op == 33 then -- ADD
+						registers[a] = registers[ins[3]] + registers[ins[4]]
+					elseif op == 39 then -- ADDK
+						registers[a] = registers[ins[3]] + ins[5]
+					elseif op == 43 then -- MODK
+						registers[a] = registers[ins[3]] % ins[5]
+					elseif op == 41 then -- MULK
+						registers[a] = registers[ins[3]] * ins[5]
+					elseif op == 40 then -- SUBK
+						registers[a] = registers[ins[3]] - ins[5]
+					elseif op == 34 then -- SUB
+						registers[a] = registers[ins[3]] - registers[ins[4]]
+					elseif op == 35 then -- MUL
+						registers[a] = registers[ins[3]] * registers[ins[4]]
+					elseif op == 37 then -- MOD
+						registers[a] = registers[ins[3]] % registers[ins[4]]
+					elseif op == 36 then -- DIV
+						registers[a] = registers[ins[3]] / registers[ins[4]]
+					elseif op == 38 then -- POW
+						registers[a] = registers[ins[3]] ^ registers[ins[4]]
+					else -- DIVK
+						registers[a] = registers[ins[3]] / ins[5]
+					end
+				else
+					if op < 57 then
+						if op < 49 then
+							if op == 48 then -- ORK
+								registers[a] = registers[ins[3]] or ins[5]
 							elseif op == 44 then -- POWK
 								registers[a] = registers[ins[3]] ^ ins[5]
 							elseif op == 45 then -- AND
 								registers[a] = registers[ins[3]] and registers[ins[4]]
-							else -- OR
+							elseif op == 46 then -- OR
 								registers[a] = registers[ins[3]] or registers[ins[4]]
+							else -- ANDK
+								registers[a] = registers[ins[3]] and ins[5]
 							end
 						else
-							if op == 47 then -- ANDK
-								registers[a] = registers[ins[3]] and ins[5]
-							elseif op == 48 then -- ORK
-								registers[a] = registers[ins[3]] or ins[5]
-							elseif op == 49 then -- CONCAT
-								local b, c = ins[3], ins[4]
-								local result = registers[c]
-								for i = c - 1, b, -1 do result = registers[i] .. result end
-								registers[a] = result
-							else -- NOT
-								registers[a] = not registers[ins[3]]
+							if op < 53 then
+								if op == 52 then -- LENGTH
+									registers[a] = #registers[ins[3]]
+								elseif op == 49 then -- CONCAT
+									local b, c = ins[3], ins[4]
+									local result = registers[c]
+									for i = c - 1, b, -1 do result = registers[i] .. result end
+									registers[a] = result
+								elseif op == 50 then -- NOT
+									registers[a] = not registers[ins[3]]
+								else -- MINUS
+									registers[a] = -registers[ins[3]]
+								end
+							else
+								if op == 54 then -- DUPTABLE
+									registers[a] = clone(ins[5])
+								elseif op == 53 then -- NEWTABLE
+									local capacity = ins[5]
+									if capacity == nil then
+										registers[a] = create(ins[3])
+									else
+										local shape = tableShapes[ins]
+										if shape == nil then
+											shape = emptyTableShape(ins[3], capacity)
+											tableShapes[ins] = shape
+										end
+										registers[a] = clone(shape)
+									end
+								elseif op == 56 then -- FORNPREP
+									local kernel = if loops then loops[pc] else nil
+									if kernel and kernel(registers) then
+										pc = ins[6]
+										continue
+									end
+									local limit, step, index = registers[a], registers[a + 1], registers[a + 2]
+									if type(limit) ~= "number" then
+										limit = forNumber(limit, "limit")
+										registers[a] = limit
+									end
+									if type(step) ~= "number" then
+										step = forNumber(step, "step")
+										registers[a + 1] = step
+									end
+									if type(index) ~= "number" then
+										index = forNumber(index, "index")
+										registers[a + 2] = index
+									end
+									if not (if step > 0 then index <= limit else limit <= index) then pc = ins[6] end
+								else -- SETLIST
+									local b, c = ins[3], ins[4]
+									move(registers, b, if c == 0 then top else b + c - 2, ins[5], registers[a])
+								end
 							end
 						end
-					end
-				else
-					if op < 59 then
-						if op < 55 then
-							if op == 51 then -- MINUS
-								registers[a] = -registers[ins[3]]
-							elseif op == 52 then -- LENGTH
-								registers[a] = #registers[ins[3]]
-							elseif op == 53 then -- NEWTABLE
-								local capacity = ins[5]
-								if capacity == nil then
-									registers[a] = create(ins[3])
-								else
-									local shape = tableShapes[ins]
-									if shape == nil then
-										shape = emptyTableShape(ins[3], capacity)
-										tableShapes[ins] = shape
-									end
-									registers[a] = clone(shape)
-								end
-							else -- DUPTABLE
-								registers[a] = clone(ins[5])
-							end
-						else
-							if op == 55 then -- SETLIST
-								local b, c = ins[3], ins[4]
-								move(registers, b, if c == 0 then top else b + c - 2, ins[5], registers[a])
-							elseif op == 56 then -- FORNPREP
-								local kernel = if loops then loops[pc] else nil
-								if kernel and kernel(registers) then
-									pc = ins[6]
-									continue
-								end
-								local limit, step, index = registers[a], registers[a + 1], registers[a + 2]
-								if type(limit) ~= "number" then
-									limit = forNumber(limit, "limit")
-									registers[a] = limit
-								end
-								if type(step) ~= "number" then
-									step = forNumber(step, "step")
-									registers[a + 1] = step
-								end
-								if type(index) ~= "number" then
-									index = forNumber(index, "index")
-									registers[a + 2] = index
-								end
-								if not (if step > 0 then index <= limit else limit <= index) then pc = ins[6] end
-							elseif op == 57 then -- FORNLOOP
+					else
+						if op < 72 then
+							if op == 57 then -- FORNLOOP
 								if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
 								local step, limit = registers[a + 1], registers[a]
 								local index = registers[a + 2] + step
 								registers[a + 2] = index
 								if (if step > 0 then index <= limit else limit <= index) then pc = ins[6] end
-							else -- FORGLOOP
+							elseif op == 58 then -- FORGLOOP
 								if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
 								local it, state, control = registers[a], registers[a + 1], registers[a + 2]
 								local count, first = ins[3], a + 3
@@ -634,15 +663,6 @@ local function load(input, environment, options)
 								local key = registers[first]
 								registers[a + 2] = key
 								if key ~= nil then pc = ins[6] end
-							end
-						end
-					else
-						if op < 72 then
-							if op == 59 then -- FORGPREP_INEXT / FORGPREP_NEXT
-								if type(registers[a]) ~= "function" then
-									error("attempt to iterate over a " .. typeof(registers[a]) .. " value", 0)
-								end
-								pc = ins[6]
 							elseif op == 63 then -- GETVARARGS
 								local b, first = ins[3], proto.numparams + 1
 								if b == 0 then
@@ -652,6 +672,11 @@ local function load(input, environment, options)
 								else
 									move(passed, first, first + b - 2, a, registers)
 								end
+							elseif op == 59 then -- FORGPREP_INEXT / FORGPREP_NEXT
+								if type(registers[a]) ~= "function" then
+									error("attempt to iterate over a " .. typeof(registers[a]) .. " value", 0)
+								end
+								pc = ins[6]
 							elseif op == 69 then -- COVERAGE
 								local coverage = proto.coverage
 								local hits = coverage[pc - 1] or ins[5]
@@ -660,24 +685,58 @@ local function load(input, environment, options)
 								registers[a] = ins[5] - registers[ins[4]]
 							end
 						else
-							if op < 77 then
-								if op == 72 then -- DIVRK
-									registers[a] = ins[5] / registers[ins[4]]
-								else -- FORGPREP
-									local it = registers[a]
-									if generalized and type(it) ~= "function" then
-										prepareGeneric(registers, a, it, code[ins[6]][3])
+							if op == 77 then -- JUMPXEQK
+								if (registers[a] == ins[5]) ~= ins[4] then pc = ins[6] end
+							elseif op == 76 then -- FORGPREP
+								local it, loopPc = registers[a], ins[6]
+								pc = loopPc
+								if generalized and type(it) ~= "function" then
+									local loop = proto.code[loopPc]
+									local count, first = loop[3], loop[6]
+									local protected = prepareGeneric(registers, a, it, count, not debugging and first <= loopPc)
+									if protected then
+										local iterator, control = registers[a + 1], registers[a + 2]
+										local state = {iterationCode(code, first, loopPc), first, top, open}
+										local result, abandoned
+										pc = loopPc + 1
+										local function finish(...)
+											if (...) ~= ITERATION_BOUNDARY then
+												result = pack(...)
+												return true
+											end
+											top, open = state[3], state[4]
+											if state[5] ~= loopPc then
+												pc, abandoned = state[5], true
+												return true
+											end
+											return false
+										end
+										local function visit(values, x, y, z, w)
+											if values then
+												registers[a + 2] = values[1]
+												move(values, 1, count, a + 3, registers)
+											else
+												registers[a + 2], registers[a + 3] = x, x
+												if count >= 2 then registers[a + 4] = y end
+												if count >= 3 then registers[a + 5] = z end
+												if count >= 4 then registers[a + 6] = w end
+											end
+											return finish(execute(proto, upvalues, registers, passed, nil, frame, state))
+										end
+										local driver = if count <= 4 then iterateFew else generalizedIterator
+										driver(it, iterator, control, visit)
+										if result then return unpack(result, 1, result.n) end
+										if not abandoned then
+											for i = a + 2, a + 2 + count do registers[i] = nil end
+										end
 									end
-									pc = ins[6]
 								end
-							else
-								if op == 77 then -- JUMPXEQK
-									if (registers[a] == ins[5]) ~= ins[4] then pc = ins[6] end
-								elseif op == 81 then -- IDIV
-									registers[a] = registers[ins[3]] // registers[ins[4]]
-								else -- IDIVK
-									registers[a] = registers[ins[3]] // ins[5]
-								end
+							elseif op == 72 then -- DIVRK
+								registers[a] = ins[5] / registers[ins[4]]
+							elseif op == 81 then -- IDIV
+								registers[a] = registers[ins[3]] // registers[ins[4]]
+							else -- IDIVK
+								registers[a] = registers[ins[3]] // ins[5]
 							end
 						end
 					end
@@ -691,6 +750,60 @@ local function load(input, environment, options)
 	function wrap(proto, upvalues, closureEnvironment)
 		local params, stackSize = proto.numparams, proto.maxstacksize
 		local frame = if virtualEnvironments then {env = closureEnvironment, threadEnvironment = threadEnvironment} else nil
+		local plan = callPlans[proto]
+		if plan and plan[1] == "recurrence" then
+			local source, limit, increment, multiplier = plan[2], plan[3], plan[4], plan[5]
+			local function wrapped(...)
+				local depth, x = ...
+				if not alive then return end
+				local cell = upvalues[source]
+				if type(depth) == "number" and type(x) == "number" and cell[1][cell[2]] == wrapped then
+					if depth == limit then return x end
+					if math.abs(depth) <= 1048576 and depth % 1 == 0 and (depth ~= 0 or 1 / depth > 0) then
+						local count = (limit - depth) / increment
+						-- shortcut: bound elided recursion, revisit with guest stack accounting.
+						if count > 0 and count <= 64 and count % 1 == 0 then
+							for _ = 1, count do x *= multiplier end
+							for i = limit - increment, depth, -increment do x = i + x end
+							return x
+						end
+					end
+				end
+				local registers = create(stackSize)
+				registers[1], registers[2] = depth, x
+				return execute(proto, upvalues, registers)
+			end
+			return wrapped
+		elseif plan and plan[1] == "expressions" then
+			local n, count, first, second, third = plan[2], plan[3], plan[4], plan[5], plan[6]
+			local function wrapped(...)
+				local a, b, c, d = ...
+				if not alive then return end
+				if type(a) == "number" and (n < 2 or type(b) == "number")
+					and (n < 3 or type(c) == "number") and (n < 4 or type(d) == "number") then
+					if count == 1 then return first(a, b, c, d) end
+					if count == 2 then return first(a, b, c, d), second(a, b, c, d) end
+					return first(a, b, c, d), second(a, b, c, d), third(a, b, c, d)
+				end
+				local registers = create(stackSize)
+				registers[1] = a
+				if n >= 2 then registers[2] = b end
+				if n >= 3 then registers[3] = c end
+				if n == 4 then registers[4] = d end
+				return execute(proto, upvalues, registers)
+			end
+			return wrapped
+		elseif plan then
+			local operation = plan[2]
+			local function wrapped(...)
+				local a, b, c, d = ...
+				if not alive then return end
+				local value = operation(a, b, c, d)
+				if alive then return value end
+				return
+			end
+			return wrapped
+		end
 		local function wrapped(...)
 			local registers = create(stackSize)
 			local passed

@@ -85,4 +85,14 @@ local indexed = setmetatable({1, 2}, {
 })
 assert(sumArray(indexed, 1, 3, 1) == 7)
 
+local mixed = {1e16, 1, -1e16, 7, 4, 5, false, 9}
+mixed[7] = setmetatable({}, {
+	__add = function(previous)
+		assert(previous == 16)
+		mixed[8] = 3
+		return previous + 2
+	end,
+})
+assert(sumArray(mixed, 1, #mixed, 1) == 21)
+
 return squared, scaled, affine, result, value, values[4]

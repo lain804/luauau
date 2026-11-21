@@ -43,4 +43,27 @@ local fail = VM.load(module, {}, {
 })
 local ok, message = pcall(fail)
 assert(not ok and message == marker and panic)
-print("Coverage, hooks, and close checks passed")
+
+-- Version 3 code for return finish(), with an open-result CALL and RETURN.
+local tail = string.char(3, 1, 6) .. "finish"
+	.. string.char(1, 1, 0, 0, 0, 4)
+	.. string.pack("<I4I4I4I4", 7, 0, 21 + 65536, 22)
+	.. string.char(1, 3, 1, 0, 0, 0, 0, 0, 0)
+local stopTail
+local runTail, closeTail = VM.load(tail, {finish = function()
+	stopTail()
+	return "discarded"
+end})
+stopTail = closeTail
+assert(select("#", runTail()) == 0)
+
+local opcodes = {}
+local tracedTail = VM.load(tail, {finish = function() return nil, 5, nil end}, {
+	callHooks = {stepHook = function(_, info)
+		opcodes[#opcodes + 1] = info.name
+	end},
+})
+local result = table.pack(tracedTail())
+assert(result.n == 3 and result[2] == 5)
+assert(table.concat(opcodes, ",") == "GETGLOBAL,CALL,RETURN")
+print("Coverage, hooks, close, and tail-result checks passed")
