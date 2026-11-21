@@ -2,6 +2,7 @@
 local Loader = require("./Loader")
 local NumericLoops = require("./NumericLoops")
 local CallKernels = require("./CallKernels")
+local FunctionPlans = require("./FunctionPlans")
 local create, move, pack, unpack, clone = table.create, table.move, table.pack, table.unpack, table.clone
 local resume, yield = coroutine.resume, coroutine.yield
 
@@ -44,6 +45,7 @@ end
 local EMPTY = table.freeze({})
 local optimizedLoops = setmetatable({}, {__mode = "k"})
 local optimizedCalls = setmetatable({}, {__mode = "k"})
+local optimizedImports = setmetatable({}, {__mode = "k"})
 local introspectionModules = setmetatable({}, {__mode = "k"})
 local frames = setmetatable({}, {__mode = "kv"})
 local hostGetfenv, hostSetfenv = getfenv, setfenv
@@ -103,16 +105,99 @@ local function usesEnvironments(proto)
 	end
 	return false
 end
+-- Follow a straight-line suffix until the old value is first read or definitely overwritten.
+local function discardedBeforeRead(code, pc, register)
+	for i = pc, math.min(#code, pc + 12) do
+		local ins = code[i]
+		local op, a, b, c = ins[1], ins[2], ins[3], ins[4]
+		if op == 0 then
+			continue
+		elseif op == 5 or op == 7 or op == 9 or op == 12 then
+			if a == register then return true end
+		elseif op == 6 or op == 15 or op == 17 or (op >= 39 and op <= 44) then
+			if b == register then return false end
+			if a == register then return true end
+		elseif op == 13 or (op >= 33 and op <= 38) then
+			if b == register or c == register then return false end
+			if a == register then return true end
+		elseif op == 21 and b > 0 and c > 0 then
+			if register >= a and register < a + b then return false end
+			if register >= a and register < a + c - 1 then return true end
+		elseif op == 22 and b > 0 then
+			return register < a or register >= a + b - 1
+		else
+			return false
+		end
+	end
+	return false
+end
+
+local function fuseImports(proto)
+	local code = proto.code
+	local fused
+	for pc, ins in code do
+		local cursor = pc
+		if ins[1] ~= 12 then
+			if ins[1] ~= 0 then continue end
+			local op = proto.opcodes[pc]
+			if op ~= 60 and op ~= 73 and op ~= 74 and op ~= 75 then continue end
+			cursor += 1
+			while cursor <= pc + 3 and code[cursor][1] == 6 do
+				cursor += 1
+			end
+		end
+		local import, call = code[cursor], code[cursor + 1]
+		if import and import[1] == 12 and call and call[1] == 21 and call[2] == import[2]
+			and call[3] >= 1 and call[3] <= 4 and (call[4] == 1 or call[4] == 2) then
+			if fused == nil then fused = clone(code) end
+			local plan = {-2, call[2], call[3], call[4], import[5], cursor + 2, import[7], import[8]}
+			for j = pc + 1, cursor - 1 do
+				local assignment = code[j]
+				local field = 9 + (j - pc - 1) * 2
+				plan[field], plan[field + 1] = assignment[2], assignment[3]
+			end
+			if call[3] == 3 and cursor > pc + 1 then
+				local callee = call[2]
+				local x, y = callee + 1, callee + 2
+				local sourceX, sourceY = x, y
+				local deadMoves = true
+				for j = pc + 1, cursor - 1 do
+					local assignment = code[j]
+					local destination, source = assignment[2], assignment[3]
+					if (destination ~= x and destination ~= y) or not discardedBeforeRead(code, cursor + 2, destination) then
+						deadMoves = false
+						break
+					end
+					if source == x then source = sourceX elseif source == y then source = sourceY end
+					if destination == x then sourceX = source else sourceY = source end
+				end
+				if deadMoves then
+					plan[15], plan[16] = sourceX, sourceY
+				end
+			end
+			fused[pc] = table.freeze(plan)
+		end
+	end
+	return if fused then table.freeze(fused) else nil
+end
+
 local function prepare(module)
 	if optimizedLoops[module] == nil then
 		local loops, calls, introspection = {}, {}, false
+		local imports
 		for _, proto in module.protos do
 			loops[proto] = NumericLoops.analyze(proto)
-			calls[proto] = CallKernels.analyze(proto)
+			calls[proto] = CallKernels.analyze(proto) or FunctionPlans.analyze(proto)
+			local fused = fuseImports(proto)
+			if fused then
+				if imports == nil then imports = {} end
+				imports[proto] = fused
+			end
 			introspection = introspection or usesEnvironments(proto)
 		end
 		optimizedLoops[module] = loops
 		optimizedCalls[module] = calls
+		optimizedImports[module] = imports
 		introspectionModules[module] = introspection
 	end
 	return module
@@ -273,8 +358,10 @@ local function load(input, environment, options)
 	local reuseClosures = options.reuseClosures ~= false
 	local staticImports = if options.useImportConstants then options.staticEnvironment or EMPTY else nil
 	local importCache = if staticImports then {} else nil
+	local importPlans = if trace or virtualEnvironments or staticImports then EMPTY else optimizedImports[module] or EMPTY
 	local tableShapes, closureCache = {}, {}
 	local alive = true
+	local lineState
 	local wrap
 
 	local function returnIfAlive(...)
@@ -283,7 +370,7 @@ local function load(input, environment, options)
 	end
 
 	local function execute(proto, upvalues, registers, passed, debugging, frame, iteration)
-		local code, loops = proto.code, loopPlans[proto]
+		local code, loops = importPlans[proto] or proto.code, loopPlans[proto]
 		local pc, top = 1, proto.maxstacksize
 		local open
 		if iteration then
@@ -327,6 +414,56 @@ local function load(input, environment, options)
 								value = guestSetfenv
 							end
 							registers[a] = value
+						elseif op == -2 then -- Import and fixed call
+							local direct = if not open then ins[15] else nil
+							if not direct then
+								local d1, d2, d3 = ins[9], ins[11], ins[13]
+								if d1 then registers[d1] = registers[ins[10]] end
+								if d2 then registers[d2] = registers[ins[12]] end
+								if d3 then registers[d3] = registers[ins[14]] end
+							end
+							local key, member, field = ins[5], ins[7], ins[8]
+							local f = extensions[key]
+							if f == nil then f = env[key] end
+							if member ~= nil then f = f[member] end
+							if field ~= nil then f = f[field] end
+							if direct then
+								if not alive then break end
+								local arg1, arg2 = registers[direct], registers[ins[16]]
+								if ins[4] == 2 then
+									registers[a] = f(arg1, arg2)
+								else
+									registers[a] = f
+									f(arg1, arg2)
+								end
+								pc = ins[6]
+								continue
+							end
+							registers[a] = f
+							if not alive then break end
+							local b, c = ins[3], ins[4]
+							if c == 2 then
+								if b == 3 then
+									registers[a] = f(registers[a + 1], registers[a + 2])
+								elseif b == 2 then
+									registers[a] = f(registers[a + 1])
+								elseif b == 4 then
+									registers[a] = f(registers[a + 1], registers[a + 2], registers[a + 3])
+								else
+									registers[a] = f()
+								end
+							else
+								if b == 3 then
+									f(registers[a + 1], registers[a + 2])
+								elseif b == 2 then
+									f(registers[a + 1])
+								elseif b == 4 then
+									f(registers[a + 1], registers[a + 2], registers[a + 3])
+								else
+									f()
+								end
+							end
+							pc = ins[6]
 						elseif op == -1 then -- Protected iterator continuation
 							iteration[3], iteration[4], iteration[5] = top, open, pc - 1
 							return ITERATION_BOUNDARY
@@ -793,6 +930,39 @@ local function load(input, environment, options)
 				return execute(proto, upvalues, registers)
 			end
 			return wrapped
+		elseif plan and (plan[1] == "line" or plan[1] == "dag") then
+			local steps, a, arity, finish = plan[2], plan[3], plan[4], plan[5]
+			if not lineState then lineState = {alive} end
+			local function wrapped(...)
+				if not alive then return end
+				local registers = create(stackSize)
+				if params == 1 then
+					registers[1] = ...
+				elseif params == 2 then
+					registers[1], registers[2] = ...
+				elseif params == 3 then
+					registers[1], registers[2], registers[3] = ...
+				elseif params == 4 then
+					registers[1], registers[2], registers[3], registers[4] = ...
+				end
+				if finish then
+					local pc = 1
+					while pc < finish do
+						pc = steps[pc](registers, upvalues, lineState)
+						if not alive then return end
+					end
+				else
+					for _, run in steps do
+						run(registers, upvalues, lineState)
+						if not alive then return end
+					end
+				end
+				if arity == 2 then return registers[a] end
+				if arity == 3 then return registers[a], registers[a+1] end
+				if arity == 4 then return registers[a], registers[a+1], registers[a+2] end
+				return
+			end
+			return wrapped
 		elseif plan then
 			local operation = plan[2]
 			local function wrapped(...)
@@ -843,7 +1013,10 @@ local function load(input, environment, options)
 		return wrapped
 	end
 
-	return wrap(module.main, EMPTY, env), function() alive = false end
+	return wrap(module.main, EMPTY, env), function()
+		alive = false
+		if lineState then lineState[1] = false end
+	end
 end
 
 local function getcoverage(module, protoid, callback)
