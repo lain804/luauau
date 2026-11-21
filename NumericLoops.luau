@@ -1,0 +1,493 @@
+--!optimize 2
+
+local function numericBounds(limit, step, first)
+	return type(limit) == "number" and type(step) == "number" and type(first) == "number"
+		and limit > -math.huge and limit < math.huge
+		and first > -math.huge and first < math.huge
+		and step > -math.huge and step < math.huge and step ~= 0
+		and first + step ~= first and limit + step ~= limit
+end
+
+local function accumulator(base, dest)
+	return function(registers)
+		local limit, step, first = registers[base], registers[base + 1], registers[base + 2]
+		local sum = registers[dest]
+		if type(sum) ~= "number" or not numericBounds(limit, step, first) then
+			return false
+		end
+		local last
+		for index = first, limit, step do
+			sum += index
+			last = index
+		end
+		if last ~= nil then
+			registers[dest] = sum
+			registers[base + 2] = last + step
+		end
+		return true
+	end
+end
+
+local function scaledAccumulator(base, dest, temp, scale)
+	return function(registers)
+		local limit, step, first = registers[base], registers[base + 1], registers[base + 2]
+		local sum = registers[dest]
+		if type(sum) ~= "number" or not numericBounds(limit, step, first) then
+			return false
+		end
+		local last, term
+		if scale ~= nil then
+			for index = first, limit, step do
+				term = index * scale
+				sum += term
+				last = index
+			end
+		else
+			for index = first, limit, step do
+				term = index * index
+				sum += term
+				last = index
+			end
+		end
+		if last ~= nil then
+			registers[temp] = term
+			registers[dest] = sum
+			registers[base + 2] = last + step
+		end
+		return true
+	end
+end
+
+local function arrayAccumulator(base, dest, temp, source)
+	local indexReg = base + 2
+	return function(registers)
+		local limit, step, first = registers[base], registers[base + 1], registers[indexReg]
+		local sum, values = registers[dest], registers[source]
+		if type(sum) ~= "number" or type(values) ~= "table" or getmetatable(values) ~= nil
+			or not numericBounds(limit, step, first) then
+			return false
+		end
+
+		local last, term
+		for index = first, limit, step do
+			local value = values[index]
+			if type(value) ~= "number" then
+				-- Resume the ordinary loop at the first read that could require a callback or raise.
+				if last ~= nil then
+					registers[temp] = term
+					registers[dest] = sum
+					registers[indexReg] = index
+				end
+				return false
+			end
+			term = value
+			sum += value
+			last = index
+		end
+		if last ~= nil then
+			registers[temp] = term
+			registers[dest] = sum
+			registers[indexReg] = last + step
+		end
+		return true
+	end
+end
+
+local function affineAccumulator(base, dest, temp, termReg, scale, shift, subtract)
+	return function(registers)
+		local limit, step, first = registers[base], registers[base + 1], registers[base + 2]
+		local sum = registers[dest]
+		if type(sum) ~= "number" or not numericBounds(limit, step, first) then
+			return false
+		end
+		local last, product, term
+		if subtract then
+			for index = first, limit, step do
+				product = index * scale
+				term = product - shift
+				sum += term
+				last = index
+			end
+		else
+			for index = first, limit, step do
+				product = index * scale
+				term = product + shift
+				sum += term
+				last = index
+			end
+		end
+		if last ~= nil then
+			registers[temp] = product
+			registers[termReg] = term
+			registers[dest] = sum
+			registers[base + 2] = last + step
+		end
+		return true
+	end
+end
+
+local function outsideControl(register, base)
+	return register < base or register > base + 2
+end
+
+local function analyzeAccumulator(code, pc, exit, base, arity)
+	local add = code[exit - 2]
+	local dest = add[2]
+	if add[1] ~= 33 or add[3] ~= dest or not outsideControl(dest, base) then
+		return nil
+	end
+
+	local index = base + 2
+	if arity == 1 then
+		return if add[4] == index then accumulator(base, dest) else nil
+	end
+
+	local producer = code[pc + 1]
+	local op, temp, source = producer[1], producer[2], producer[3]
+	if op ~= 13 and op ~= 35 and op ~= 41 then
+		return nil
+	end
+	if not outsideControl(temp, base) or temp == dest then
+		return nil
+	end
+
+	if arity == 2 and add[4] == temp then
+		if op == 13 and producer[4] == index and source ~= temp and source ~= dest then
+			return arrayAccumulator(base, dest, temp, source)
+		elseif op == 41 and source == index and type(producer[5]) == "number" then
+			return scaledAccumulator(base, dest, temp, producer[5])
+		elseif op == 35 and source == index and producer[4] == index then
+			return scaledAccumulator(base, dest, temp, nil)
+		end
+	elseif arity == 3 and op == 41 and source == index and type(producer[5]) == "number" then
+		local shift = code[pc + 2]
+		local termReg = shift[2]
+		if (shift[1] == 39 or shift[1] == 40) and shift[3] == temp and add[4] == termReg
+			and outsideControl(termReg, base) and termReg ~= dest and type(shift[5]) == "number" then
+			return affineAccumulator(base, dest, temp, termReg, producer[5], shift[5], shift[1] == 40)
+		end
+	end
+	return nil
+end
+
+local ADD_SUB, ADD_MULK, SUB_ADD = 91, 92, 93
+
+local function numericRegion(base, body, inputs)
+	local lastReg = base + 2
+	return function(registers)
+		local limit, step, first = registers[base], registers[base + 1], registers[lastReg]
+		if not numericBounds(limit, step, first) then
+			return false
+		end
+		for _, register in inputs do
+			if type(registers[register]) ~= "number" then
+				return false
+			end
+		end
+
+		local last
+		for index = first, limit, step do
+			registers[lastReg] = index
+			for _, instruction in body do
+				local op, a, b, c = instruction[1], instruction[2], instruction[3], instruction[4]
+				if op == ADD_SUB then
+					registers[a] = registers[b] + registers[c]
+					registers[instruction[5]] = registers[instruction[6]] - registers[instruction[7]]
+				elseif op == ADD_MULK then
+					registers[a] = registers[b] + registers[c]
+					registers[instruction[5]] = registers[instruction[6]] * instruction[7]
+				elseif op == SUB_ADD then
+					registers[a] = registers[b] - registers[c]
+					registers[instruction[5]] = registers[instruction[6]] + registers[instruction[7]]
+				elseif op == 33 then
+					registers[a] = registers[b] + registers[c]
+				elseif op == 34 then
+					registers[a] = registers[b] - registers[c]
+				elseif op == 6 then
+					registers[a] = registers[b]
+				elseif op == 41 then
+					registers[a] = registers[b] * c
+				elseif op == 35 then
+					registers[a] = registers[b] * registers[c]
+				elseif op == 39 then
+					registers[a] = registers[b] + c
+				elseif op == 40 then
+					registers[a] = registers[b] - c
+				elseif op == 42 then
+					registers[a] = registers[b] / c
+				else
+					registers[a] = registers[b] / registers[c]
+				end
+			end
+			last = index
+		end
+		if last ~= nil then
+			registers[lastReg] = last + step
+		end
+		return true
+	end
+end
+
+local function fuseBody(body)
+	local read, write = 1, 1
+	local count = #body
+	while read <= count do
+		local left, right = body[read], body[read + 1]
+		local first = left[1]
+		local second = if right then right[1] else nil
+		local pair
+		if first == 33 and second == 34 then
+			pair = ADD_SUB
+		elseif first == 33 and second == 41 then
+			pair = ADD_MULK
+		elseif first == 34 and second == 33 then
+			pair = SUB_ADD
+		end
+		if pair then
+			left[1], left[5], left[6], left[7] = pair, right[2], right[3], right[4]
+			read += 1
+		end
+		body[write] = left
+		read += 1
+		write += 1
+	end
+	for i = write, count do
+		body[i] = nil
+	end
+end
+
+local function analyzeRegion(code, pc, exit, base)
+	local written = {[base] = true, [base + 1] = true, [base + 2] = true}
+	local body, inputs = {}, {}
+	local function input(register)
+		if not written[register] then
+			written[register] = true
+			inputs[#inputs + 1] = register
+		end
+	end
+
+	for i = pc + 1, exit - 2 do
+		local instruction = code[i]
+		local op, a, b, c = instruction[1], instruction[2], instruction[3], instruction[4]
+		if op >= 33 and op <= 36 then
+			input(b)
+			input(c)
+		elseif op >= 39 and op <= 42 and type(instruction[5]) == "number" then
+			input(b)
+			c = instruction[5]
+		elseif op == 6 then
+			input(b)
+		else
+			return nil
+		end
+		if not outsideControl(a, base) then
+			return nil
+		end
+		written[a] = true
+		body[#body + 1] = {op, a, b, c}
+	end
+	fuseBody(body)
+	return numericRegion(base, body, inputs)
+end
+
+local LOAD_COMPARE_RIGHT, LOAD_COMPARE_LEFT, MUL_ADD_MOD = 95, 96, 97
+
+local function branchedRegion(base, body, inputs)
+	local indexReg = base + 2
+	local length = #body
+	return function(registers)
+		local limit, step, first = registers[base], registers[base + 1], registers[indexReg]
+		if not numericBounds(limit, step, first) then
+			return false
+		end
+		for register in inputs do
+			if outsideControl(register, base) and type(registers[register]) ~= "number" then
+				return false
+			end
+		end
+
+		local last
+		for index = first, limit, step do
+			registers[indexReg] = index
+			local pc = 1
+			while pc <= length do
+				local instruction = body[pc]
+				local op, a, b, c = instruction[1], instruction[2], instruction[3], instruction[4]
+				pc += 1
+				if op == LOAD_COMPARE_RIGHT then
+					registers[a] = c
+					pc = if not (registers[b] < c) then instruction[5] else pc + 1
+				elseif op == LOAD_COMPARE_LEFT then
+					registers[a] = c
+					pc = if not (c < registers[b]) then instruction[5] else pc + 1
+				elseif op == MUL_ADD_MOD then
+					local product = registers[b] * c
+					registers[a] = product
+					local shifted = product + instruction[6]
+					registers[instruction[5]] = shifted
+					registers[instruction[7]] = shifted % instruction[8]
+					pc += 2
+				elseif op == 32 then
+					if not (registers[a] < registers[b]) then pc = c end
+				elseif op == 23 then
+					pc = c
+				elseif op == 5 then
+					registers[a] = c
+				elseif op == 43 then
+					registers[a] = registers[b] % c
+				elseif op == 77 then
+					if (registers[a] == b) ~= instruction[5] then pc = c end
+				elseif op == 33 then
+					registers[a] = registers[b] + registers[c]
+				elseif op == 34 then
+					registers[a] = registers[b] - registers[c]
+				elseif op == 39 then
+					registers[a] = registers[b] + c
+				elseif op == 41 then
+					registers[a] = registers[b] * c
+				elseif op == 6 then
+					registers[a] = registers[b]
+				elseif op == 27 then
+					if registers[a] == registers[b] then pc = c end
+				elseif op == 28 then
+					if registers[a] <= registers[b] then pc = c end
+				elseif op == 29 then
+					if registers[a] < registers[b] then pc = c end
+				elseif op == 30 then
+					if registers[a] ~= registers[b] then pc = c end
+				elseif op == 31 then
+					if not (registers[a] <= registers[b]) then pc = c end
+				elseif op == 35 then
+					registers[a] = registers[b] * registers[c]
+				elseif op == 36 then
+					registers[a] = registers[b] / registers[c]
+				elseif op == 37 then
+					registers[a] = registers[b] % registers[c]
+				elseif op == 40 then
+					registers[a] = registers[b] - c
+				else
+					registers[a] = registers[b] / c
+				end
+			end
+			last = index
+		end
+		if last ~= nil then
+			registers[indexReg] = last + step
+		end
+		return true
+	end
+end
+
+local function fuseBranchBody(body)
+	for i = 1, #body do
+		local instruction, nextInstruction, third = body[i], body[i + 1], body[i + 2]
+		-- Leave the following instructions available as direct branch targets.
+		if instruction[1] == 5 and nextInstruction and nextInstruction[1] == 32 then
+			if instruction[2] == nextInstruction[3] then
+				instruction[1], instruction[3], instruction[5] = LOAD_COMPARE_RIGHT, nextInstruction[2], nextInstruction[4]
+			elseif instruction[2] == nextInstruction[2] then
+				instruction[1], instruction[3], instruction[5] = LOAD_COMPARE_LEFT, nextInstruction[3], nextInstruction[4]
+			end
+		elseif instruction[1] == 41 and nextInstruction and third and nextInstruction[1] == 39 and third[1] == 43
+			and instruction[2] == nextInstruction[3] and nextInstruction[2] == third[3] then
+			instruction[1], instruction[5], instruction[6] = MUL_ADD_MOD, nextInstruction[2], nextInstruction[4]
+			instruction[7], instruction[8] = third[2], third[4]
+		end
+	end
+end
+
+local function analyzeBranchedRegion(code, head, exit, base)
+	local length = exit - head - 2
+	-- shortcut: cap per-instruction live-in analysis at 62 operations, revisit for larger hot branch regions.
+	if length > 62 then
+		return nil
+	end
+
+	local body, needs = table.create(length), table.create(length + 1)
+	needs[length + 1] = {}
+	local hasBranch
+	for i = length, 1, -1 do
+		local instruction = code[head + i]
+		local op, a, b, c, k, target = instruction[1], instruction[2], instruction[3],
+			instruction[4], instruction[5], instruction[6]
+		if op == 23 or (op >= 27 and op <= 32) or (op == 77 and type(k) == "number") then
+			target -= head
+			if target <= i or target > length + 1 then
+				return nil
+			end
+			hasBranch = true
+			if op == 23 then
+				needs[i] = needs[target]
+			else
+				local required = table.clone(needs[i + 1])
+				for register in needs[target] do
+					required[register] = true
+				end
+				required[a] = true
+				if op ~= 77 then required[b] = true end
+				needs[i] = required
+			end
+			body[i] = {op, a, if op == 77 then k else b, target, c}
+		elseif op == 5 or op == 6 or (op >= 33 and op <= 37) or (op >= 39 and op <= 43) then
+			if not outsideControl(a, base) then
+				return nil
+			end
+			local required = table.clone(needs[i + 1])
+			required[a] = nil
+			if op == 5 or op >= 39 then
+				if type(k) ~= "number" then
+					return nil
+				end
+				c = k
+			end
+			if op ~= 5 then required[b] = true end
+			if op >= 33 and op <= 37 then required[c] = true end
+			needs[i] = required
+			body[i] = {op, a, b, c}
+		else
+			return nil
+		end
+	end
+	if not hasBranch then
+		return nil
+	end
+	fuseBranchBody(body)
+	return branchedRegion(base, body, needs[1])
+end
+
+local function analyzeLoop(code, pc, prep)
+	local base, exit = prep[2], prep[6]
+	local arity = exit - pc - 2
+	if arity < 1 then
+		return nil
+	end
+	local finish = code[exit - 1]
+	if finish[1] ~= 57 or finish[2] ~= base or finish[6] ~= pc + 1 then
+		return nil
+	end
+
+	if arity <= 3 then
+		local reduction = analyzeAccumulator(code, pc, exit, base, arity)
+		if reduction then
+			return reduction
+		end
+	end
+	return analyzeRegion(code, pc, exit, base) or analyzeBranchedRegion(code, pc, exit, base)
+end
+
+local function analyze(proto)
+	local loops
+	local code = proto.code
+	for pc, instruction in ipairs(code) do
+		if instruction[1] == 56 then
+			local kernel = analyzeLoop(code, pc, instruction)
+			if kernel then
+				loops = loops or {}
+				loops[pc + 1] = kernel
+			end
+		end
+	end
+	return loops
+end
+
+return table.freeze({analyze = analyze})
