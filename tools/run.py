@@ -84,7 +84,8 @@ def run(args, paths, optimization):
         driver.write_text(setup, encoding="ascii")
         print(f"{args.mode} -O{optimization} -g{args.debug}, bytecode {sorted(versions)}, "
               f"{len(paths)} workloads, {platform.system()} {platform.machine()}", flush=True)
-        subprocess.run([args.luau, f"-O{optimization}", str(driver)], cwd=ROOT, check=True, timeout=args.timeout)
+        subprocess.run([args.luau, f"-O{optimization}", *args.luau_flag, str(driver)],
+                       cwd=ROOT, check=True, timeout=args.timeout)
 
 
 def positive(text):
@@ -101,6 +102,7 @@ def main():
     parser.add_argument("--candidate", type=pathlib.Path, help="additional module exposing the Luauau API")
     parser.add_argument("--compiler", default="luau-compile")
     parser.add_argument("--luau", default="luau")
+    parser.add_argument("--luau-flag", action="append", default=[], help="extra runtime flag, e.g. --luau-flag=--profile")
     parser.add_argument("--compiler-flag", action="append", default=[], help="extra compiler flag, e.g. --compiler-flag=--fflags=...")
     parser.add_argument("-O", "--optimization", type=int, choices=(0, 1, 2), action="append")
     parser.add_argument("-g", "--debug", type=int, choices=(0, 1, 2), default=2)
