@@ -1,89 +1,106 @@
 # Benchmark results
 
-Measured on Windows x64, Intel Core i5-12600K, using the Luau CLI. Guest bytecode was version 14 at `-O2 -g2`. The host baseline used the Luau interpreter with code generation disabled. Each of the 13 samples per engine ran a warm, already-bound function and matched the host checksum. Engine order rotates between samples. Fiu is pinned as a submodule and tuned Fiu enables static imports and closure reuse with error wrapping disabled.
+Measured on Windows x64, Intel Core i5-12600K, Luau 0.748. The release uses [dist/Luauau.luau](dist/Luauau.luau) and compares it against the modular implementation, prior Luauau `b5dff54`, Fiu, tuned Fiu, and host Luau. Tuned Fiu enables static imports and closure reuse and disables error wrapping. All engines returned the host's checksum. The workload compiler emitted v14 bytecode at `-O2 -g2`. The host used interpreter execution. There were 17 warm samples, with engine order rotated each round.
 
 ## Steady-state execution
 
-The table shows median milliseconds. Prior Luauau is commit `c7edaf8`, measured in the same run. The expanded suite adds binary packet decoding, graph traversal, vararg event dispatch, polymorphic calls, protected iterators, a second branch mix, and both short and long numeric progressions.
+Median milliseconds. The new workloads are binary sensor frames, a method-dispatched ledger, and a recursive vararg callback chain.
 
-| Workload | Host Luau | Fiu | Tuned Fiu | Prior Luauau | Current Luauau |
+| Workload | Host Luau | Fiu | Tuned Fiu | Prior Luauau | Modular | Bundle |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| affine | 2.326 | 266.050 | 262.970 | 0.007 | 0.004 | 0.003 |
+| arithmetic | 1.091 | 129.605 | 128.502 | 13.472 | 13.378 | 13.189 |
+| array scan | 3.892 | 163.029 | 160.249 | 5.000 | 5.100 | 4.814 |
+| branch state | 1.931 | 146.820 | 145.357 | 21.806 | 21.673 | 21.501 |
+| branches | 1.474 | 124.878 | 124.476 | 16.500 | 16.229 | 16.315 |
+| call shapes | 1.053 | 110.155 | 101.699 | 18.404 | 18.232 | 18.274 |
+| callback chain | 0.869 | 98.684 | 91.743 | 26.827 | 27.034 | 27.261 |
+| calls | 1.063 | 150.943 | 137.332 | 8.197 | 8.223 | 8.136 |
+| closures | 1.666 | 108.734 | 99.885 | 29.385 | 24.937 | 24.756 |
+| events | 1.151 | 118.561 | 110.344 | 32.133 | 32.703 | 32.642 |
+| graph | 1.013 | 55.087 | 55.593 | 16.018 | 15.714 | 16.005 |
+| iterables | 0.055 | 3.882 | 3.903 | 0.549 | 0.562 | 0.539 |
+| ledger | 2.035 | 125.117 | 121.752 | 30.321 | 30.628 | 30.704 |
+| metamethods | 2.763 | 100.354 | 87.718 | 20.753 | 19.097 | 19.281 |
+| nested | 0.346 | 34.238 | 34.096 | 6.976 | 6.997 | 6.924 |
+| packets | 0.947 | 130.295 | 125.618 | 37.896 | 27.580 | 28.496 |
+| progressions | 2.601 | 288.373 | 292.213 | 0.100 | 0.095 | 0.091 |
+| records | 9.642 | 179.814 | 173.509 | 44.600 | 41.066 | 40.665 |
+| registers | 0.984 | 111.369 | 110.370 | 16.416 | 16.315 | 16.503 |
+| sensor frames | 0.592 | 70.637 | 69.071 | 21.054 | 15.881 | 16.271 |
+| short reductions | 2.635 | 227.934 | 227.115 | 23.464 | 23.963 | 23.293 |
+| tables | 1.882 | 162.724 | 153.163 | 38.005 | 30.192 | 29.979 |
+
+## Speedup distribution
+
+Each workload's speedup is the median of its paired per-trial ratios. The release script screens for a 3% difference with a two-direction paired sign test and a Bonferroni correction. Exact progression cases are also summarized separately because their timings are close to the clock floor.
+
+| Comparator against bundle | Geomean | Median | Worst | Faster paired medians | Geomean without exact progressions |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| affine | 2.207 | 251.550 | 252.798 | 3.168 | 0.006 |
-| arithmetic | 1.050 | 123.906 | 126.535 | 13.015 | 13.109 |
-| array scan | 3.578 | 156.103 | 155.569 | 5.219 | 4.630 |
-| branch state | 1.872 | 141.024 | 140.109 | 32.540 | 20.917 |
-| branches | 1.401 | 114.901 | 114.762 | 17.846 | 15.420 |
-| call shapes | 0.985 | 102.361 | 94.232 | 23.337 | 17.176 |
-| calls | 1.038 | 145.524 | 132.053 | 27.690 | 7.975 |
-| closures | 1.649 | 107.478 | 99.866 | 32.130 | 29.069 |
-| events | 1.190 | 126.174 | 116.488 | 40.085 | 33.341 |
-| graph | 1.056 | 57.582 | 57.091 | 17.113 | 16.072 |
-| iterables | 0.052 | 4.346 | 4.192 | 1.695 | 0.517 |
-| metamethods | 2.676 | 95.376 | 86.741 | 21.690 | 20.407 |
-| nested | 0.343 | 33.459 | 33.913 | 7.658 | 6.747 |
-| packets | 0.894 | 126.105 | 118.666 | 38.768 | 36.171 |
-| progressions | 2.693 | 295.814 | 296.747 | 4.159 | 0.100 |
-| records | 9.281 | 185.178 | 179.159 | 45.610 | 43.547 |
-| registers | 1.033 | 118.201 | 115.828 | 16.869 | 17.738 |
-| short reductions | 2.809 | 246.680 | 245.324 | 26.704 | 25.430 |
-| tables | 2.019 | 174.347 | 162.822 | 43.921 | 39.773 |
+| Prior Luauau | 1.090x | 1.019x | 0.978x | 17 of 22 | 1.061x |
+| Fiu | 12.813x | 5.782x | 3.469x | 22 of 22 | 6.296x |
+| Tuned Fiu | 12.337x | 5.343x | 3.358x | 22 of 22 | 6.038x |
+| Modular Luauau | 1.018x | 1.002x | 0.988x | 14 of 22 | 1.006x |
 
-Across all 19 workloads, geometric mean speedups were **2.11x over prior Luauau**, **14.29x over Fiu**, and **13.83x over tuned Fiu**. Across the 17 workloads outside the two exact-progression cases, those speedups were **1.28x**, **6.53x**, and **6.29x**. The affine result is close to the timing floor. It shows the effect of replacing a long, exactly representable loop with a closed-form calculation, and its individual speedup is sensitive to timer overhead.
+Against prior Luauau, 5 workloads cleared the improvement screen, 0 regressed, and 17 were inconclusive. The clear improvements were affine, closures, packets, sensor frames, tables. Of the 20 regular workloads, 15 had faster paired medians and 5 slower. The worst paired median was ledger.
 
-The recursive calls workload narrowed its host gap from 26.68x to 7.68x. Packets and events extend the suite with 40.46x and 28.02x gaps respectively. Packet decoding alone performs over 100,000 guest calls to host buffer readers per run. Ordinary guest instruction dispatch, dynamic import lookups, and host-call boundaries thus matter even after numeric and guest-call specialization.
+An earlier run on the same code before EOF whitespace normalization measured a regular geomean of 1.060x against prior Luauau. Iterables had its worst paired median. A 16x-scale rerun measured 8.843 ms bundled versus 8.616 ms prior, with overlapping timing ranges. Avoiding a plan lookup on iterator resume moved 8.855 to 8.750 ms in another pair with overlapping ranges.
 
-## Translation, binding, and heap
+The packet gap fell from 40.02x to 30.09x versus host Luau. The largest gap was callback chain at 31.37x. General calls and repeatedly forwarded argument tuples still incur register and host-call overhead.
 
-Translation and binding were measured separately over 80 iterations per workload. Retained heap is estimated from full collections around a batch of 80 live translated modules. Current Luauau retained 0.64% more heap than prior Luauau and 17.6% less than Fiu by geometric mean.
+## Preprocessing and retained heap
+
+Translation and binding were measured over 80 iterations outside timed execution. Retained translation heap uses full collections around batches of 80 live modules. The bundle's geometric mean retained heap ratios were 1.0539x versus prior Luauau, 0.8426x versus Fiu, and 0.9998x versus modular source. The packet plans increased retained size from 33.50 to 40.26 KiB, and sensor frames from 31.20 to 37.50 KiB.
 
 | Engine | Translate range (microseconds) | Bind range (microseconds) |
 | --- | ---: | ---: |
-| Fiu | 7.65-53.36 | 0.28-1.53 |
-| Tuned Fiu | 6.47-46.57 | 0.35-1.04 |
-| Prior Luauau | 13.62-68.87 | 0.91-1.89 |
-| Current Luauau | 11.15-68.71 | 0.94-2.68 |
+| Fiu | 6.83-55.90 | 0.28-1.37 |
+| Tuned Fiu | 6.75-53.40 | 0.36-1.72 |
+| Prior Luauau | 12.31-72.73 | 0.96-2.06 |
+| Modular | 14.50-86.33 | 1.00-2.89 |
+| Bundle | 16.18-141.85 | 1.01-2.19 |
 
-## Experiments and decisions
+## Experiments
 
-| Experiment | Paired observation | Decision |
+| Hypothesis | Paired result | Decision |
 | --- | --- | --- |
-| Whole-function specialization | Recursive calls 89.60 to 28.81 ms at 3x scale. Polymorphic call shapes 50.68 to 39.62 ms at 2x. | Keep bounded numeric self-recursion and arithmetic leaf plans. |
-| Heap frame stack | 88.60 to 89.50 ms at 3x on calls. Array metadata and a narrower self-call trampoline also regressed. | Keep native host call stack for general guest code. |
-| Register table pooling | 90.45 to 91.53 ms on calls at 3x despite a clear isolated allocation win. | Keep fresh frames for general calls. |
-| Profile-weighted dispatch | 5.21% geometric mean improvement in the isolated comparison. An independent graph workload went from 28.87 to 27.45 ms. | Keep the original predecoded rows with the weighted tree. |
-| Flattened and packed instructions | Flattened tape and packed bit32 tape were 8.4% and 13.5% slower respectively by geometric mean. A ranked flat chain was 8.9% slower. | Keep dense rows and inline branching. |
-| General no-op compaction and pair fusion | Each candidate regressed geometric mean by about 1.2%. | Keep fused paths tied to proven call, numeric, or iterator regions. |
-| Forward numeric branch micro-ops | Branch workload 59.70 to 51.24 ms at 3x. The independent branch-state workload improved 72.08 to 45.88 ms at 2x. | Bind known operands and destinations into operations during translation. |
-| Exact linear reductions | Independent long progressions 4.20 to 0.10 ms. Short-loop stress was 25.89 versus 26.13 ms with overlapping ranges. | Use exact closed form only with guarded endpoints, coefficients, intermediates and a minimum trip count. |
-| Same-thread protected iteration | 30.80 to 11.53 ms at 20x scale with a fixed-size transfer for up to four values. | Drive the guest body from the host iterator on the same coroutine in ordinary execution. |
-| Ordered four-value array batches | 22.33 to 19.65 ms at 4x. | Keep ordered additions and restart the ordinary scan when a value needs generic semantics. |
-| Adjacent open CALL and RETURN | Vararg events 101.17 to 89.39 ms at 3x. | Forward the result tuple directly when no hooks or open captures need the register writes. |
+| Fuse dynamic imports and fixed calls while preserving lookup. | Isolated packets 38.505 to 27.320 ms and sensor frames 20.769 to 16.272 ms, both with disjoint ranges. Tests cover lookup order, environment mutation, yields, error identity and live scratch registers. | Keep guarded import and call fusion. |
+| Chain imported calls across moves and additions. | Scale-3 packets 79.58 to 74.14 ms and sensors 48.46 to 47.38 ms with overlapping ranges. | Keep single-call plans. |
+| Add named builtin paths after an identity check on resolved buffer functions. | At 4x scale, packets 98.76 to 98.04 ms, sensors 58.70 to 59.26 ms, and records 142.04 to 141.17 ms, with overlapping ranges. | Keep the common indirect call after lookup. |
+| Prebind short straight-line and forward-only functions. | Closures 28.59 to 23.40 ms, tables 36.69 to 31.56 ms, and metamethods 20.09 to 17.95 ms, with disjoint ranges. Tests cover comparison order and shutdown inside fused operations. | Keep function plans. |
+| Extend bound operations into mixed loop bodies. | Graph 15.654 to 15.568 ms with more retained storage. | Keep the previous loop strategy. |
+| Choose fixed-arity wrappers when creating a closure. | Integrated regular geomean improved 0.21% with overlapping call-heavy ranges. | Keep the existing wrappers. |
+| Store closed values directly in their cells. | Closures improved 31.638 to 29.537 ms, but calls slowed from 8.485 to 8.841 ms and the regular median speedup was 0.997x. | Keep the existing cell layout. |
+| Duplicate fixed multi-result call handlers. | The isolated regular geomean was 1.038x. After integration, the median was 0.994x. | Keep the shared result handler. |
+| Prebind decoded rows and loop plans on closure creation. | 1.003x regular geomean with no disjoint timing ranges. | Keep per-call plan selection. |
+| Skip unused plan lookup during iterator resume. | Iterables 8.855 to 8.750 ms at 16x and callback chain 57.299 to 57.512 ms at 2x, with overlapping ranges. | Keep the shared executor entry. |
+| Apply default Darklua transformations and dense output. | Both final variants passed 76 cases at each compiler level. Dense reduced the file from 96,724 to 56,165 bytes. Its regular geomean was 1.006x against retained lines, with all ranges overlapping. | Keep retained lines for inspectable output and diagnostics. |
 
-The first release used balanced dispatch and verified numeric loop regions. Its 11-workload geometric mean was 7.68x over Fiu, and its full report is in the pinned baseline commit.
+The experiments above use modular candidates unless they name the bundle. The release table verifies the final integrated bundle. Earlier trials are preserved in `git show b5dff54:BENCHMARKS.md`, including heap frame switching, register pooling, flat dispatch, and packed instruction storage.
 
-## Reproducing and profiling
+## Host Luau observations
 
-Run these commands from the repository root. The second command compares against the pinned previous implementation with the current workload files.
+At `-O2`, 350,000 accumulations took 1.02 ms in a local, 2.73 ms through a mutable upvalue, and 2.69 ms through a fixed array slot. Repeated reads of the same operand took 4.93 ms versus 3.04 ms with a cached local. Fixed numeric fields in decoded rows compile to `GETTABLEN`, while computed indexes use `GETTABLE`.
+
+For the same buffer reads and arithmetic, named `buffer.readu32` took 3.73 ms, a function passed indirectly took 6.16 ms, and resolving through a metatable-backed environment each iteration took 11.22 ms. Resolving the environment and then guarding builtin identity took 9.87 ms. This motivates removing dispatch and register copies around calls while keeping dynamic lookups. At `-O0`, named buffer reads took 10.70 ms. Inspect host bytecode when comparing indirect calls because `-O2` can rediscover known builtins.
+
+In a separate callback-chain profile of the final bundle, about 69% of weighted VM samples had `execute` at the top of the stack. Wrapper and argument-forwarding functions accounted for about 17% and 8%, respectively. Host sampling resolves function scopes, so it cannot attribute the time inside `execute` to individual guest opcodes.
+
+Darklua can move a source pragma inside a bundled wrapper. The baseline bundle compiled under host `-O0` had 9,004 instructions with a leading `--!optimize 2` and 9,778 when it was removed. The missing pragma removed all measured `FASTCALL`, `GETIMPORT`, and `GETTABLEN` opcodes in that case. The config puts the directive at the start of the release file. [Luau VM source](https://github.com/luau-lang/luau/blob/0.748/VM/src/lvmexecute.cpp)
+
+## Reproduce
 
 ```sh
-git worktree add --detach ../luauau-prior c7edaf8
-python tools/run.py bench --engines native fiu fiu-fast candidate luauau --candidate ../luauau-prior/Luauau.luau --samples 13 --loads 80
-python tools/run.py bench --engines native luauau --filter packets --scale 4 --luau-flag=--profile
+python tools/release.py --samples 17 --loads 80
+python tools/build.py --check
 luau -O2 tools/microbench.luau -a 9
+luau-compile --text -O2 tools/microbench.luau
 ```
 
-The host sampler writes `profile.out`. Use `luau-compile --text -O2 tools/microbench.luau` to inspect the specialized host instructions. The inline fixed fields in decoded rows compile to `GETTABLEN`. A flattened or columnar tape adds index arithmetic or general `GETTABLE` operations, and packed layouts must extract operands at execution time. A host numeric `for` uses `FORNLOOP` while a source `while` needs a comparison, update, and back jump. [Luau VM implementation](https://github.com/luau-lang/luau/blob/0.748/VM/src/lvmexecute.cpp)
-
-The packet sample profile attributed guest execution to the dispatcher. The host sampler resolves function scopes, so this profile gives no per-opcode time breakdown inside `execute`. The register-heavy median rose from 16.87 to 17.74 ms in the full run. Its focused 17-sample rerun at 4x scale went from 71.40 to 70.97 ms with overlapping ranges.
-
-The controlled microbenchmarks used equal checksums and nine interleaved samples. At `-O2`, allocation plus three register writes took 16.65 ms for fresh arrays versus 7.04 ms for clearing and reusing one array. Direct multiple returns took 5.09 ms versus 24.71 ms with `table.pack`. An indexed array scan took 1.95 ms versus 2.66 ms with `rawget` and 4.26 ms for hash keys loaded from a second table. For the bounded positive integers in the modulo test, `% 256` took 1.74 ms versus 1.90 ms for `bit32.band`. The named `math.abs` call improved from 7.42 ms at `-O0` to 2.07 ms at `-O2`. The indirect form took 2.05 ms at `-O2`.
-
-A separate nine-sample `--codegen` run of the calls workload measured 0.840 ms for host Luau, 13.989 ms for prior Luauau and 3.366 ms for current Luauau. The main results use the interpreter for every engine.
+The release script compiles the standalone file, exercises it from an isolated consumer, runs the modular and bundle suites, and emits raw samples and paired regression decisions. Append `--historical-compilers` with a directory of Luau releases to run the historical matrix. For host profiling, use `tools/run.py bench --engines native bundle --filter packets --luau-flag=--profile`.
 
 ## Correctness and limits
 
-The current suite passed 74 differential cases at each of `-O0`, `-O1`, and `-O2`, and at `-O2 -g0`. Historical compiler runs verified all bytecode versions 3-14. Version 3 covered 41 source-compatible cases and versions 4-14 covered the full 74. Direct API fixtures verify coverage, instruction hooks, error identity, and closing during a forwarded result call.
+Both builds passed 76 differential cases at `-O0`, `-O1`, `-O2`, and `-O2 -g0`. Historical compilers confirmed every supported bytecode version 3-14, with 43 source-compatible cases for v3 and 76 for each other version. The API smoke test checks coverage, hooks, shutdown, multiple returns, mutable imports, yields, and aliasing. Seeded tests exercise integer and float values, buffer boundaries, NaN, signed zero, captured variables, and metamethod ordering.
 
-Same-thread iteration is verified with protected metatables, nested loops, yields, early exits and capture lifetimes. Tracing uses the original forwarding coroutine for protected or inaccessible metatables. The general executor still uses the host call stack, and the embedding host's stack reflection exposes implementation frames.
-
-Packet decoding is the next candidate for experiments with builtin calls. A specialized import-to-call sequence would need to preserve mutable environments, lookup side effects, and native error behavior. Larger gains on general recursive workloads would require a guest frame stack with a lower switching cost than the heap-frame variants tested here.
+General calls still use host frames. Host reflection can expose implementation details, and tracing protected iteration uses a forwarding coroutine. Performance measurements cover Windows x64.

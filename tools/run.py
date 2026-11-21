@@ -71,6 +71,8 @@ def run(args, paths, optimization):
                 if not relative.startswith("../"):
                     relative = "./" + relative
                 exports = f"require({quote(relative)})"
+            elif name == "bundle":
+                exports = 'require("../dist/Luauau")'
             else:
                 exports = 'require("../Luauau")'
             engines.append(f"{{{quote(name)}, {exports}}}")
@@ -78,7 +80,7 @@ def run(args, paths, optimization):
         setup = (
             'local runner = require("../tools/runner")\n'
             f"runner.{args.mode}({{{', '.join(engines)}}}, {{{rendered_rows}}}, "
-            f"{args.samples}, {args.loads}, {args.scale})\n"
+            f"{args.samples}, {args.loads}, {args.scale}, {str(args.sample_times).lower()})\n"
         )
         driver = directory / "driver.luau"
         driver.write_text(setup, encoding="ascii")
@@ -98,7 +100,7 @@ def positive(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("test", "bench"))
-    parser.add_argument("--engines", nargs="+", choices=(*ENGINES, "candidate"))
+    parser.add_argument("--engines", nargs="+", choices=(*ENGINES, "candidate", "bundle"))
     parser.add_argument("--candidate", type=pathlib.Path, help="additional module exposing the Luauau API")
     parser.add_argument("--compiler", default="luau-compile")
     parser.add_argument("--luau", default="luau")
@@ -108,6 +110,7 @@ def main():
     parser.add_argument("-g", "--debug", type=int, choices=(0, 1, 2), default=2)
     parser.add_argument("--filter", default="", help="substring of the case path")
     parser.add_argument("--samples", type=positive, default=7, help="steady-state execution samples per engine")
+    parser.add_argument("--sample-times", action="store_true", help="emit paired execution samples in trial order")
     parser.add_argument("--loads", type=positive, default=40, help="iterations for each loading phase")
     parser.add_argument("--scale", type=positive, default=1, help="work per execution as a multiple of the default")
     parser.add_argument("--timeout", type=positive, default=180, help="CLI timeout in seconds per optimization level")
@@ -120,6 +123,8 @@ def main():
         if not args.candidate or not args.candidate.is_file():
             parser.error("candidate engine requires --candidate pointing to a Luau module")
         args.candidate = args.candidate.resolve()
+    if "bundle" in args.engines and not (ROOT / "dist" / "Luauau.luau").is_file():
+        parser.error("standalone bundle missing. Run python tools/build.py.")
     if any(engine.startswith("fiu") for engine in args.engines) and not (ROOT / "Fiu" / "Source.lua").is_file():
         parser.error("Fiu baseline checkout missing. Run git submodule update --init.")
     case_filter = args.filter.replace("\\", "/").lower()

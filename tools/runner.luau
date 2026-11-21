@@ -111,7 +111,7 @@ local function measureRetained(decode, bytes, config, loadCount)
 	return (gcinfo() - before) / #live
 end
 
-local function bench(engines, cases, sampleCount, loadCount, scale)
+local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes)
 	local memoryJobs = {}
 	print("workload\tengine\ttranslate_us\tbind_us\texecute_ms\tmin_ms\tmax_ms\tchecksum")
 	for _, case in cases do
@@ -153,6 +153,11 @@ local function bench(engines, cases, sampleCount, loadCount, scale)
 		end
 		for _, state in states do
 			local samples = state[5]
+			if sampleTimes then
+				local raw = table.create(#samples)
+				for i, elapsed in samples do raw[i] = string.format("%.9f", elapsed) end
+				print("samples\t" .. name .. "\t" .. state[1] .. "\t" .. table.concat(raw, ","))
+			end
 			local middle = median(samples)
 			local checksum = table.create(expected.n)
 			for i = 1, expected.n do
@@ -254,7 +259,7 @@ local function test(engines, cases)
 		end
 	end
 	for _, engine in engines do
-		if engine[1] == "luauau" then
+		if engine[1] == "luauau" or engine[1] == "bundle" or engine[1] == "candidate" then
 			checkLoader(engine[2], cases[1][2])
 		end
 	end

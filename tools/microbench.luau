@@ -150,6 +150,80 @@ local function packedResults(fn)
 	return sum
 end
 
+local function accumulatorLocal()
+	local total = 0
+	for i = 1, n do total += i end
+	return total
+end
+
+local function makeAccumulatorUpvalue()
+	local total = 0
+	return function()
+		total = 0
+		for i = 1, n do total += i end
+		return total
+	end
+end
+
+local function accumulatorSlot()
+	local registers = {0}
+	for i = 1, n do registers[1] += i end
+	return registers[1]
+end
+
+local function rereadOperand()
+	local total = 0
+	for _ = 1, n / 128 do
+		for i = 1, 128 do total += array[i] * array[i] - array[i] end
+	end
+	return total
+end
+
+local function cacheOperand()
+	local total = 0
+	for _ = 1, n / 128 do
+		for i = 1, 128 do
+			local value = array[i]
+			total += value * value - value
+		end
+	end
+	return total
+end
+
+local bytes = buffer.create(6400)
+for i = 0, 799 do buffer.writeu32(bytes, i * 8, i) end
+local bufferEnvironment = setmetatable({}, {__index = {buffer = buffer}})
+local canonicalReader = buffer.readu32
+local bufferReaders = {canonicalReader}
+
+local function namedBufferRead()
+	local sum = 0
+	for i = 0, n - 1 do sum += buffer.readu32(bytes, (i % 800) * 8) end
+	return sum
+end
+
+local function indirectBufferRead(reader)
+	local sum = 0
+	for i = 0, n - 1 do sum += reader(bytes, (i % 800) * 8) end
+	return sum
+end
+
+local function dynamicBufferRead()
+	local sum = 0
+	for i = 0, n - 1 do sum += bufferEnvironment.buffer.readu32(bytes, (i % 800) * 8) end
+	return sum
+end
+
+local function guardedBufferRead()
+	local sum = 0
+	for i = 0, n - 1 do
+		local reader = bufferEnvironment.buffer.readu32
+		local offset = (i % 800) * 8
+		sum += if reader == canonicalReader then buffer.readu32(bytes, offset) else reader(bytes, offset)
+	end
+	return sum
+end
+
 print("workload\tvariant\tmedian_ms\tmin_ms\tmax_ms")
 compare("frame storage", {{"fresh", fresh}, {"reuse and clear", reuseAndClear}})
 compare("builtin call", {{"named", named}, {"indirect", function() return indirect(math.abs) end}})
@@ -159,4 +233,12 @@ compare("table access", {{"array", dynamicArray}, {"hash with key lookup", dynam
 compare("return values", {
 	{"direct", function() return fixedResults(identity) end},
 	{"table.pack", function() return packedResults(identity) end},
+})
+compare("accumulator storage", {
+	{"local", accumulatorLocal}, {"upvalue", makeAccumulatorUpvalue()}, {"table slot", accumulatorSlot},
+})
+compare("operand reuse", {{"repeated reads", rereadOperand}, {"cached local", cacheOperand}})
+compare("buffer read", {
+	{"named", namedBufferRead}, {"indirect", function() return indirectBufferRead(bufferReaders[1]) end},
+	{"environment", dynamicBufferRead}, {"identity guard", guardedBufferRead},
 })
