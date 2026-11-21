@@ -1,0 +1,4 @@
+__pycache__/
+.luauau-*/
+coverage.out
+profile.out

@@ -1,3 +1,3 @@
 [submodule "Fiu"]
 	path = Fiu
-	url = git@github.com:rce-incorporated/Fiu.git
+	url = https://github.com/rce-incorporated/Fiu.git
