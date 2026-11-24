@@ -41,33 +41,30 @@ local function environment(output)
 	return env
 end
 
-local function same(a, b, visited)
-	if rawequal(a, b) then
-		if type(a) == "number" and a == 0 then
+local function same(a, b, leftToRight, rightToLeft)
+	local kind = type(a)
+	if kind ~= type(b) then return false end
+	if kind ~= "table" then
+		if not rawequal(a, b) then
+			return kind == "number" and a ~= a and b ~= b
+		end
+		if kind == "number" and a == 0 then
 			return 1 / a == 1 / b
 		end
 		return true
 	end
-	if type(a) ~= type(b) then
-		return false
+	local matched = leftToRight[a]
+	if matched or rightToLeft[b] then
+		return rawequal(matched, b)
 	end
-	if type(a) == "number" then
-		return a ~= a and b ~= b
-	end
-	if type(a) ~= "table" then
-		return false
-	end
-	if visited[a] == b then
-		return true
-	end
-	visited[a] = b
-	for key, value in a do
-		if not same(value, b[key], visited) then
+	leftToRight[a], rightToLeft[b] = b, a
+	for key, value in next, a do
+		if not same(value, rawget(b, key), leftToRight, rightToLeft) then
 			return false
 		end
 	end
-	for key in b do
-		if a[key] == nil then
+	for key in next, b do
+		if rawget(a, key) == nil then
 			return false
 		end
 	end
@@ -111,21 +108,48 @@ local function measureRetained(decode, bytes, config, loadCount)
 	return (gcinfo() - before) / #live
 end
 
-local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes)
+local function firstExecution(fn, scale)
+	local start = os.clock()
+	local result = pack(fn(scale))
+	return result, 1e3 * (os.clock() - start)
+end
+
+local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes, repeatCount, cold)
 	local memoryJobs = {}
+	local batch = if repeatCount > 1 then table.create(repeatCount) else nil
 	print("workload\tengine\ttranslate_us\tbind_us\texecute_ms\tmin_ms\tmax_ms\tchecksum")
+	if cold then print("phase\tworkload\tengine\tfirst_execute_ms") end
 	for _, case in cases do
 		local name, bytes, native = unpack(case, 1, 3)
-		local expected = pack(native(scale))
+		local expected, nativeFirst
+		if cold then
+			expected, nativeFirst = firstExecution(native, scale)
+		else
+			expected = pack(native(scale))
+		end
 		local states = {}
 		for _, engine in engines do
 			local engineName, exports = unpack(engine)
 			local fn, translate, bind = native, "-", "-"
+			local decode, load, env, config, module
 			if exports then
-				local decode, load, env = exports.luau_deserialize, exports.luau_load, environment()
-				local config = settings(engine, env)
-				local module = decode(bytes, config)
+				decode, load, env = exports.luau_deserialize, exports.luau_load, environment()
+				config = settings(engine, env)
+				module = decode(bytes, config)
 				fn = load(module, env, config)
+			elseif engineName == "native-mutable" then
+				fn = setfenv(case[5], environment())
+			end
+			if cold then
+				local elapsed = nativeFirst
+				if engineName ~= "native" then
+					local result
+					result, elapsed = firstExecution(fn, scale)
+					assert(same(result, expected, {}, {}), name .. " first execution checksum mismatch for " .. engineName)
+				end
+				print(string.format("cold\t%s\t%s\t%.6f", name, engineName, elapsed))
+			end
+			if exports then
 				local start = os.clock()
 				for _ = 1, loadCount do
 					decode(bytes, config)
@@ -138,17 +162,29 @@ local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes)
 				bind = string.format("%.2f", 1e6 * (os.clock() - start) / loadCount)
 				memoryJobs[#memoryJobs + 1] = { name, engineName, decode, bytes, config }
 			end
-			assert(same(pack(fn(scale)), expected, {}), name .. " warm-up checksum mismatch for " .. engineName)
-			states[#states + 1] = { engineName, fn, translate, bind, {} }
+			assert(same(pack(fn(scale)), expected, {}, {}), name .. " warm-up checksum mismatch for " .. engineName)
+			local counters = if engineName == "candidate" then exports.researchCounters else nil
+			if counters then counters() end
+			states[#states + 1] = { engineName, fn, translate, bind, {}, counters }
 		end
 		for sample = 1, sampleCount do
 			for offset = 1, #states do
 				local state = states[(sample + offset - 2) % #states + 1]
 				local fn = state[2]
-				local start = os.clock()
-				local actual = pack(fn(scale))
-				state[5][sample] = 1e3 * (os.clock() - start)
-				assert(same(actual, expected, {}), name .. " checksum mismatch for " .. state[1])
+				if batch then
+					local start = os.clock()
+					for i = 1, repeatCount do batch[i] = pack(fn(scale)) end
+					state[5][sample] = 1e3 * (os.clock() - start) / repeatCount
+					for i = 1, repeatCount do
+						assert(same(batch[i], expected, {}, {}), name .. " checksum mismatch for " .. state[1])
+						batch[i] = nil
+					end
+				else
+					local start = os.clock()
+					local actual = pack(fn(scale))
+					state[5][sample] = 1e3 * (os.clock() - start)
+					assert(same(actual, expected, {}, {}), name .. " checksum mismatch for " .. state[1])
+				end
 			end
 		end
 		for _, state in states do
@@ -165,6 +201,16 @@ local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes)
 			end
 			print(string.format("%s\t%s\t%s\t%s\t%.3f\t%.3f\t%.3f\t%s",
 				name, state[1], state[3], state[4], middle, samples[1], samples[#samples], table.concat(checksum, ",")))
+			local counters = state[6]
+			if counters then
+				local counts = counters()
+				local keys = {}
+				for key in counts do keys[#keys + 1] = key end
+				table.sort(keys)
+				for _, key in keys do
+					print(string.format("counter\t%s\t%s\t%s\t%d", name, state[1], key, counts[key]))
+				end
+			end
 		end
 	end
 	if #memoryJobs > 0 and pcall(collectgarbage, "collect") then
@@ -248,7 +294,7 @@ local function test(engines, cases)
 			if ok then
 				if not expectedReturn then
 					expectedReturn, expectedOutput = result, output
-				elseif not same(result, expectedReturn, {}) or not same(output, expectedOutput, {}) then
+			elseif not same(result, expectedReturn, {}, {}) or not same(output, expectedOutput, {}, {}) then
 					ok, result = false, "returns or captured output differ"
 				end
 			end
