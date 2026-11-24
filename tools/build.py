@@ -5,6 +5,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 
@@ -22,6 +23,8 @@ def executable(command):
 
 
 def build(darklua, compiler, luau, check):
+    generator = ROOT / "tools" / "generate_numeric_kernels.py"
+    subprocess.run([sys.executable, str(generator), "--check"], check=True)
     darklua, compiler, luau = map(executable, (darklua, compiler, luau))
     version = subprocess.check_output([darklua, "--version"], text=True).strip()
     if version != DARKLUA_VERSION:
