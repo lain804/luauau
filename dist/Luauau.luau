@@ -1727,6 +1727,20 @@ local CallKernels = __DARKLUA_BUNDLE_MODULES.c()
 local FunctionPlans = __DARKLUA_BUNDLE_MODULES.d()
 local create, move, pack, unpack, clone = table.create, table.move, table.pack, table.unpack, table.clone
 local resume, yield = coroutine.resume, coroutine.yield
+local concat = table.concat
+
+local function joinStrings(registers, first, last)
+	local length = 0
+	for index = first, last do
+		local value = registers[index]
+		if type(value) ~= "string" then return nil end
+		length += #value
+	end
+	if length <= 2^24 then
+		return concat(registers, "", first, last)
+	end
+	return nil
+end
 
 local function newsettings()
 	return {
@@ -2451,6 +2465,14 @@ local function load(input, environment, options)
 								elseif op == 49 then -- CONCAT
 									local b, c = ins[3], ins[4]
 									local result = registers[c]
+									-- shortcut: batch longer strings, revisit with short-string measurements.
+									if not debugging and c - b >= 4 and type(result) == "string" and #result >= 64 then
+										local joined = joinStrings(registers, b, c)
+										if joined then
+											registers[a] = joined
+											continue
+										end
+									end
 									for i = c - 1, b, -1 do result = registers[i] .. result end
 									registers[a] = result
 								elseif op == 50 then -- NOT
