@@ -486,29 +486,121 @@ end
 
 local LOAD_COMPARE_RIGHT, LOAD_COMPARE_LEFT, MUL_ADD_MOD = 95, 96, 97
 
+local compare = {
+	[27] = function(a, b) return a == b end,
+	[28] = function(a, b) return a <= b end,
+	[29] = function(a, b) return a < b end,
+	[30] = function(a, b) return a ~= b end,
+	[31] = function(a, b) return not (a <= b) end,
+	[32] = function(a, b) return not (a < b) end,
+}
+
+local function bindModuloTest(instruction, test, entries, testPc)
+	if not test then return nil end
+	local _, a, b, c, d, e, f, g = unpack(instruction)
+	local op, left, right, target, taken = unpack(test)
+	if (op == LOAD_COMPARE_RIGHT or op == LOAD_COMPARE_LEFT) and right == f and left ~= f then
+		local branch, fallthrough = entries[taken], entries[testPc + 2]
+		local residueFirst = op == LOAD_COMPARE_RIGHT
+		return function(r)
+			local product = r[b] * c
+			r[a] = product
+			local shifted = product + e
+			r[d] = shifted
+			local residue = shifted % g
+			r[f], r[left] = residue, target
+			local matches = if residueFirst then residue < target else target < residue
+			return if matches then fallthrough else branch
+		end
+	end
+	local testValues = compare[op]
+	if not testValues or (left ~= f and right ~= f) then return nil end
+	local branch, fallthrough = entries[target], entries[testPc + 1]
+	local residueFirst = left == f
+	local other = if residueFirst then right else left
+	return function(r)
+		local product = r[b] * c
+		r[a] = product
+		local shifted = product + e
+		r[d] = shifted
+		local residue = shifted % g
+		r[f] = residue
+		local value = r[other]
+		local matches = if residueFirst then testValues(residue, value) else testValues(value, residue)
+		return if matches then branch else fallthrough
+	end
+end
+
+local function bindReduction(body, pc, entries)
+	local producer, consumer = body[pc], body[pc + 1]
+	if not consumer then return nil end
+	local op, result, left, right = unpack(producer)
+	local reduction, destination, input, term = unpack(consumer)
+	if (op ~= 33 and op ~= 34 and op ~= 43) or (reduction ~= 33 and reduction ~= 34) or term ~= result then
+		return nil
+	end
+	local following = body[pc + 2]
+	local moveDest, moveSource, nextPc
+	if following and following[1] == 6 then
+		moveDest, moveSource = following[2], following[3]
+		nextPc = entries[pc + 3]
+	else
+		nextPc = entries[pc + 2]
+	end
+	return function(r)
+		local value
+		if op == 33 then
+			value = r[left] + r[right]
+		elseif op == 34 then
+			value = r[left] - r[right]
+		else
+			value = r[left] % right
+		end
+		r[result] = value
+		local prior = r[input]
+		r[destination] = if reduction == 33 then prior + value else prior - value
+		if moveDest then r[moveDest] = r[moveSource] end
+		return nextPc
+	end
+end
+
 local function bindBranchBody(body)
-	local runners = table.create(#body)
+	local runners, entries = table.create(#body), table.create(#body + 1)
+	entries[#body + 1] = #body + 1
+	for pc = #body, 1, -1 do
+		local instruction = body[pc]
+		entries[pc] = if instruction[1] == 23 then entries[instruction[4]] else pc
+	end
 	for pc, instruction in body do
 		local op, a, b, c, d, e, f, g = unpack(instruction)
-		local nextPc = pc + 1
-		if op == LOAD_COMPARE_RIGHT then
+		local nextPc = entries[pc + 1]
+		if op == 23 or (op >= 27 and op <= 32) or op == 77 then c = entries[c] end
+		local fragment = if op == MUL_ADD_MOD then bindModuloTest(instruction, body[pc + 3], entries, pc + 3)
+			elseif op == 33 or op == 34 or op == 43 then bindReduction(body, pc, entries)
+			else nil
+		if fragment then
+			runners[pc] = fragment
+		elseif op == LOAD_COMPARE_RIGHT then
+			local branch, fallthrough = entries[d], entries[pc + 2]
 			runners[pc] = function(r)
 				r[a] = c
-				return if not (r[b] < c) then d else nextPc + 1
+				return if not (r[b] < c) then branch else fallthrough
 			end
 		elseif op == LOAD_COMPARE_LEFT then
+			local branch, fallthrough = entries[d], entries[pc + 2]
 			runners[pc] = function(r)
 				r[a] = c
-				return if not (c < r[b]) then d else nextPc + 1
+				return if not (c < r[b]) then branch else fallthrough
 			end
 		elseif op == MUL_ADD_MOD then
+			local fallthrough = entries[pc + 3]
 			runners[pc] = function(r)
 				local product = r[b] * c
 				r[a] = product
 				local shifted = product + e
 				r[d] = shifted
 				r[f] = shifted % g
-				return nextPc + 2
+				return fallthrough
 			end
 		elseif op == 23 then
 			runners[pc] = function() return c end
@@ -588,12 +680,12 @@ local function bindBranchBody(body)
 			end
 		end
 	end
-	return runners
+	return runners, entries[1]
 end
 
 local function branchedRegion(base, body, inputs)
 	local indexReg = base + 2
-	local runners = bindBranchBody(body)
+	local runners, entry = bindBranchBody(body)
 	local length = #body
 	return function(registers)
 		local limit, step, first = registers[base], registers[base + 1], registers[indexReg]
@@ -609,7 +701,7 @@ local function branchedRegion(base, body, inputs)
 		local last
 		for index = first, limit, step do
 			registers[indexReg] = index
-			local pc = 1
+			local pc = entry
 			while pc <= length do
 				pc = runners[pc](registers)
 			end
