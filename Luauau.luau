@@ -369,7 +369,7 @@ local function load(input, environment, options)
 		return
 	end
 
-	local function execute(proto, upvalues, registers, passed, debugging, frame, iteration)
+	local function execute(proto, upvalues, registers, passed, debugging, frame, iteration, ...)
 		local code, loops = importPlans[proto] or proto.code, loopPlans[proto]
 		local pc, top = 1, proto.maxstacksize
 		local open
@@ -801,12 +801,78 @@ local function load(input, environment, options)
 								registers[a + 2] = key
 								if key ~= nil then pc = ins[6] end
 							elseif op == 63 then -- GETVARARGS
-								local b, first = ins[3], proto.numparams + 1
+								local b = ins[3]
+								-- A missing table means the trailing arguments are still in host `...`.
 								if b == 0 then
+									if not debugging and open == nil then
+										local consumer = code[pc]
+										local base = consumer[2]
+										if consumer[1] == 21 and consumer[3] == 0 and consumer[4] == 0 then
+											local finish = code[pc + 1]
+											if finish[1] == 22 and finish[2] == base and finish[3] == 0 then
+												local f = registers[base]
+												local prefix = a - base - 1
+												if not passed then
+													if prefix == 0 then
+														return returnIfAlive(f(...))
+													elseif prefix == 1 then
+														return returnIfAlive(f(registers[a - 1], ...))
+													elseif prefix == 2 then
+														return returnIfAlive(f(registers[a - 2], registers[a - 1], ...))
+													elseif prefix == 3 then
+														return returnIfAlive(f(registers[a - 3], registers[a - 2], registers[a - 1], ...))
+													end
+												end
+												if passed and prefix <= 3 then
+													local first = passed.first or proto.numparams + 1
+													if prefix == 0 then
+														return returnIfAlive(f(unpack(passed, first, passed.n)))
+													elseif prefix == 1 then
+														return returnIfAlive(f(registers[a - 1], unpack(passed, first, passed.n)))
+													elseif prefix == 2 then
+														return returnIfAlive(f(registers[a - 2], registers[a - 1], unpack(passed, first, passed.n)))
+													else
+														return returnIfAlive(f(registers[a - 3], registers[a - 2], registers[a - 1], unpack(passed, first, passed.n)))
+													end
+												end
+											end
+										elseif consumer[1] == 22 and consumer[3] == 0 then
+											local prefix = a - base
+											if prefix <= 1 then
+												if not passed then
+													if prefix == 0 then return ... end
+													return registers[a - 1], ...
+												end
+												local first = passed.first or proto.numparams + 1
+												if prefix == 0 then return unpack(passed, first, passed.n) end
+												return registers[a - 1], unpack(passed, first, passed.n)
+											end
+										end
+									end
+									if not passed then
+										passed = pack(...)
+										passed.first = 1
+									end
+									local first = passed.first or proto.numparams + 1
 									local count = math.max(0, passed.n - first + 1)
 									top = a + count - 1
 									move(passed, first, first + count - 1, a, registers)
 								else
+									if not passed then
+										if b == 2 then
+											registers[a] = ...
+											continue
+										elseif b == 3 then
+											registers[a], registers[a + 1] = ...
+											continue
+										elseif b == 4 then
+											registers[a], registers[a + 1], registers[a + 2] = ...
+											continue
+										end
+										passed = pack(...)
+										passed.first = 1
+									end
+									local first = passed.first or proto.numparams + 1
 									move(passed, first, first + b - 2, a, registers)
 								end
 							elseif op == 59 then -- FORGPREP_INEXT / FORGPREP_NEXT
@@ -833,6 +899,10 @@ local function load(input, environment, options)
 									local protected = prepareGeneric(registers, a, it, count, not debugging and first <= loopPc)
 									if protected then
 										local iterator, control = registers[a + 1], registers[a + 2]
+										if not passed and proto.usesVarargs then
+											passed = pack(...)
+											passed.first = 1
+										end
 										local state = {iterationCode(code, first, loopPc), first, top, open}
 										local result, abandoned
 										pc = loopPc + 1
@@ -973,6 +1043,37 @@ local function load(input, environment, options)
 				return
 			end
 			return wrapped
+		end
+		if proto.usesVarargs and not trace and frame == nil then
+			if params == 0 then
+				return function(...)
+					return execute(proto, upvalues, create(stackSize), nil, nil, nil, nil, ...)
+				end
+			elseif params == 1 then
+				return function(a, ...)
+					local registers = create(stackSize)
+					registers[1] = a
+					return execute(proto, upvalues, registers, nil, nil, nil, nil, ...)
+				end
+			elseif params == 2 then
+				return function(a, b, ...)
+					local registers = create(stackSize)
+					registers[1], registers[2] = a, b
+					return execute(proto, upvalues, registers, nil, nil, nil, nil, ...)
+				end
+			elseif params == 3 then
+				return function(a, b, c, ...)
+					local registers = create(stackSize)
+					registers[1], registers[2], registers[3] = a, b, c
+					return execute(proto, upvalues, registers, nil, nil, nil, nil, ...)
+				end
+			elseif params == 4 then
+				return function(a, b, c, d, ...)
+					local registers = create(stackSize)
+					registers[1], registers[2], registers[3], registers[4] = a, b, c, d
+					return execute(proto, upvalues, registers, nil, nil, nil, nil, ...)
+				end
+			end
 		end
 		local function wrapped(...)
 			local registers = create(stackSize)

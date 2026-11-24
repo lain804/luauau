@@ -66,6 +66,22 @@ local tracedTail = VM.load(tail, {finish = function() return nil, 5, nil end}, {
 local result = table.pack(tracedTail())
 assert(result.n == 3 and result[2] == 5)
 assert(table.concat(opcodes, ",") == "GETGLOBAL,CALL,RETURN")
+
+local forwarding = string.char(3, 1, 6) .. "finish"
+	.. string.char(1, 2, 0, 0, 1, 6)
+	.. string.pack("<I4I4I4I4I4I4", 65, 7, 0, 63 + 256, 21, 22)
+	.. string.char(1, 3, 1, 0, 0, 0, 0, 0, 0)
+local forward, stopForwarding = VM.load(forwarding, {finish = function(...)
+	coroutine.yield(marker, ...)
+	return "discarded"
+end})
+local forwardingThread = coroutine.create(forward)
+local suspended = table.pack(coroutine.resume(forwardingThread, nil, 5, nil))
+assert(suspended.n == 5 and suspended[1] and suspended[2] == marker and suspended[4] == 5)
+assert(suspended[3] == nil and suspended[5] == nil)
+stopForwarding()
+local stopped = table.pack(coroutine.resume(forwardingThread))
+assert(stopped.n == 1 and stopped[1])
 print("Coverage, hooks, close, and tail-result checks passed")
 
 -- FASTCALL2 with two preparatory moves, a two-part import, and a fixed CALL.
