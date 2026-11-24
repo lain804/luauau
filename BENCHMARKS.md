@@ -1,6 +1,52 @@
 # Benchmark results
 
-Measured on Windows x64, Intel Core i5-12600K, Luau 0.748. The release uses [dist/Luauau.luau](dist/Luauau.luau) and compares it against the modular implementation, prior Luauau `b5dff54`, Fiu, tuned Fiu, and host Luau. Tuned Fiu enables static imports and closure reuse and disables error wrapping. All engines returned the host's checksum. The workload compiler emitted v14 bytecode at `-O2 -g2`. The host used interpreter execution. There were 17 warm samples, with engine order rotated each round.
+## Portable kernels and open tuples
+
+The integrated bundle was compared directly with `f6c65a1` on Windows x64, Intel Core i5-12600K, and the Luau 0.747 interpreter. Guest bytecode was v14 at `-O2 -g2`. Three processes shuffled workload order with seeds 247–249, used 17 warm samples per engine and 80 loads, and verified the host checksum for every execution. Speedups are medians of paired prior/current ratios across the 51 samples.
+
+| Workload | Prior median ms | Current median ms | Paired speedup |
+| --- | ---: | ---: | ---: |
+| Arithmetic | 13.144 | 1.184 | 11.198x |
+| Damped motion (holdout) | 9.295 | 0.678 | 13.856x |
+| Registers | 16.826 | 9.547 | 1.768x |
+| Phase accumulators (holdout) | 5.017 | 3.121 | 1.610x |
+| Branches | 15.699 | 12.465 | 1.268x |
+| Branch state | 21.412 | 16.238 | 1.316x |
+| Phase filter (holdout) | 16.592 | 13.797 | 1.198x |
+| Callback chain | 27.328 | 19.768 | 1.395x |
+| Events | 32.046 | 21.270 | 1.517x |
+| Tuple router (holdout) | 27.847 | 20.976 | 1.325x |
+| Markup | 36.211 | 23.384 | 1.581x |
+| Structured text | 45.400 | 31.941 | 1.433x |
+| Array scan | 4.751 | 4.708 | 0.989x |
+
+The original 20 regular workloads had a paired **1.2307x** geometric mean speedup. The per-process geomeans ranged from 1.216x to 1.235x. That calculation excludes the six added workloads and the two exact-reduction workloads. All 28 workloads matched the host checksum. The bundle grew from **96,723 to 117,755 bytes**. The largest median translation increase was branches, from 32.38 to 39.50 µs. The largest retained translation heap increase was phase filter, from 11.07 to 12.14 KiB. Both paid back their added translation cost on the first full execution.
+
+Focused follow-ups used three processes and 17 pairs per process. Array scan measured **1.013x** against the original bundle after the checkpoint change. Tables measured **0.997x**, resolving a single slow block in the full run.
+
+The final bundle and modular build passed 81 differential cases at `-O0`, `-O1`, `-O2`, and `-O2 -g0` on Windows. The historical compiler matrix passed all versions 3–14, with 48 source-compatible cases at v3 and 81 at each later version. The Linux x64 CLI under WSL passed the 81-case `-O2` run and the standalone API suite. Darklua 0.19.0 reproduced the release file byte for byte.
+
+The recurrence templates execute each original arithmetic operation in order, with loop-carried values in host locals. The arithmetic-block templates combine independent add/subtract updates with a shared input. The callback-chain census counted 22,500 adjacent vararg/call/return forwards in an execution with no entry or deferred argument packs. A prior census measured 31,501 entry packs on the same workload.
+
+| Experiment | Result | Outcome |
+| --- | --- | --- |
+| Packed argument reuse | Helped callback chain and events at 2x input scale. Keeping the raw host tuple was another 1.249x and 1.262x respectively. | Use the raw path for eligible wrappers and counted tuples where needed. |
+| Protected iterator outlining | Removed reference captures of executor locals. Optional codegen geomean was 1.0105x with all differences inconclusive. | Keep the existing driver placement. |
+| Generated no-trace executor | 1.0228x regular geomean in a 17-pair test and a second executor body in the artifact. | Keep the shared executor. |
+| Fixed-shape method fusion | Ledger 60.927 to 59.012 ms at 2x scale, overlapping ranges. Call shapes stayed flat. | Keep normal method and call dispatch. |
+| Predecoded fixed-call arity | Up to 1.058x paired on the target family, with overlapping ranges. | Prioritize experiments that eliminate callee work. |
+| Array scan checkpoint | An intermediate bundle reproducibly slowed down the scan. Moving checkpoint reconstruction outside the four-element batch improved that bundle by 1.067x at default scale and 1.051x at 4x scale. | Keep the checkpoint change and test mixed-value resume with the differential suite. |
+| Offline numeric compilation | The research adapter ran registers in 1.040 ms, against 9.484 ms for the current portable bundle and 0.993 ms for host Luau in a 17-sample run. Arithmetic and damped motion already ran close to the host with portable templates. | Keep the adapter as a research tool. |
+
+To reproduce the integrated comparison, extract `dist/Luauau.luau` from `f6c65a1` into an ignored directory as `Baseline.luau` and run the following command.
+
+```sh
+python tools/run.py bench --engines native candidate bundle --candidate .luauau-prior/Baseline.luau --samples 17 --loads 80 --cold --processes 3 --shuffle-seed 247 --sample-times
+```
+
+## Prior standalone release
+
+Measured on Windows x64, Intel Core i5-12600K, Luau 0.748. The standalone at `f6c65a1` was compared against the modular implementation, prior Luauau `b5dff54`, Fiu, tuned Fiu, and host Luau. Tuned Fiu enables static imports and closure reuse and disables error wrapping. All engines returned the host's checksum. The workload compiler emitted v14 bytecode at `-O2 -g2`. The host used interpreter execution. There were 17 warm samples, with engine order rotated each round.
 
 ## Steady-state execution
 

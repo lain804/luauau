@@ -29,11 +29,11 @@ The repository root `Luauau.luau` is the modular development entry point. For a 
 
 The loader validates instruction boundaries, operand ranges, branch destinations, closure captures, and open argument and result sequences. It translates the input into dense instruction rows with one-based operands, direct constant and prototype references, and absolute targets. Auxiliary and capture words disappear from the execution stream. Original opcodes and word PCs stay available for diagnostics.
 
-The executor uses inline dispatch weighted by measured opcode frequency with array-backed registers. Fixed-size calls and returns pass values directly. Adjacent open-result calls and returns can forward the original tuple when no open captures or hooks need the register writes. Small arithmetic functions and bounded numeric recurrences can run without a register frame. Open upvalues share cells tied to the register frame and detach when their scope ends. Table templates preserve allocation hints. Closure reuse checks capture identity and environment.
+The executor uses inline dispatch weighted by measured opcode frequency with array-backed registers. Fixed-size calls and returns pass values directly. Eligible vararg wrappers keep the trailing tuple in host varargs and pass it directly through adjacent open calls and returns when no open captures or hooks need the register writes. Other argument shapes can materialize a counted tuple on demand. Small arithmetic functions and bounded numeric recurrences can run without a register frame. Open upvalues share cells tied to the register frame and detach when their scope ends. Table templates preserve allocation hints. Closure reuse checks capture identity and environment.
 
 Eligible short function bodies can bind register operations and forward branches when the module is translated. Common read-add-write sequences preserve callback order and stop when the VM closes. Dynamic import and fixed-call fusion keeps the original lookup and invocation semantics. Its direct operand path skips only scratch assignments that cannot be observed before overwrite.
 
-The optimizer recognizes numeric reductions, plain-table numeric scans, and type-guarded straight-line and forward-branch regions. Recognized reductions use a host numeric loop and keep loop-carried values in locals. General regions execute a smaller instruction set with fused arithmetic and comparison sequences. Some linear reductions can replace iteration with an exact closed-form calculation. They require provably exact arithmetic throughout the original loop. A failed guard leaves execution to the original path. Array scans can resume at the first element that needs general semantics, retaining the work already done.
+The optimizer recognizes numeric reductions, plain-table numeric scans, and type-guarded straight-line and forward-branch regions. Recognized reductions and certain four-operation recurrences keep loop-carried values in host locals. Generated arithmetic blocks combine independent updates sharing an operand where register dependencies permit it. Forward-branch fragments can combine a numeric producer with its consuming test or reduction. Some linear reductions can replace iteration with an exact closed-form calculation. They require provably exact arithmetic throughout the original loop. A failed guard leaves execution to the original path. Array scans can resume at the first element that needs general semantics, retaining the work already done. Long concatenations of proven strings can use one host concatenation, while mixed operands follow the ordinary right-associated path.
 
 ## Compatibility boundaries
 
@@ -56,6 +56,26 @@ python tools/run.py bench --samples 11 --loads 80
 
 Tests compare assertions, return tuples, and captured output with host Luau at compiler optimization levels 0, 1, and 2. Loader tests exercise versions 3-14, exact-version matching, truncation, malformed metadata, and bad instruction operands and targets. The benchmark runs equivalent, checksum-verified workloads and measures translation, binding, and repeated execution separately. `--candidate path/to/Alternative.luau` with `--engines native luauau candidate` compares a local implementation with the same workloads.
 
+Research runs can add `--cold` for first execution, `--repeat` to batch short workloads at the same scale, and `--processes 3 --shuffle-seed 247` for independently shuffled CLI processes. Include `native-mutable` alongside `native` to compare a host function bound to an environment like the VM's. The census reports instruction transitions, call shapes, allocations, and selected fast-path activity. Use the ordinary benchmark command for timings.
+
+```sh
+python tools/research.py counters --filter callback_chain
+python tools/research.py canonical test --filter tests/semantics
+```
+
+The offline compiler probe translates a validated numeric subset into ordinary Luau for programs available at build time. It emits a research adapter, which binds the translation to the exact bytecode and falls back to Luauau for other inputs, explicit settings, and unsupported values. Generate and compare an adapter with the following commands.
+
+```sh
+python tools/aot.py tests/bench/registers.luau
+python tools/run.py bench --engines native bundle candidate --candidate .luauau-aot/Candidate.luau --filter registers
+```
+
+Darklua can turn that optional adapter into a single module using the same configuration.
+
+```sh
+darklua process --config .darklua.json .luauau-aot/Candidate.luau .luauau-aot/Standalone.luau
+```
+
 ## Build and verify the standalone release
 
 Use Python 3.10 or newer. Install Darklua **0.19.0** and put `darklua`, `luau`, and `luau-compile` on `PATH`. The build uses path-mode bundling and runs the API suite on a copy in a temporary directory containing just the VM and its consumer. [Darklua release](https://github.com/seaofvoices/darklua/releases/tag/v0.19.0)
@@ -65,6 +85,8 @@ python tools/build.py
 python tools/build.py --check
 python tools/release.py
 ```
+
+When editing the numeric kernel generator, run `python tools/generate_numeric_kernels.py` before rebuilding. The build checks that the generated source matches the generator.
 
 With the pinned baseline `b5dff54` available in Git history, the release workflow runs the modular and bundled differential suites, exercises the standalone API, and compares the bundle with the pinned Luauau baseline, modular source, Fiu, tuned Fiu, and host Luau. For a historical compiler matrix, pass `--historical-compilers path/to/releases` with compiler directories named `590`, `600`, `610`, `640`, `720`, `730`, `736`, and `745`.
 
