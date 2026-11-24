@@ -152,8 +152,13 @@ local function arrayAccumulator(base, dest, temp, source)
 					break
 				end
 				sum = sum + a + b + c + d
-				last, term = index + 3, d
-				start = index + 4
+				last = index
+			end
+			if last ~= nil then
+				-- A complete numeric batch cannot call back into the guest.
+				last += 3
+				term = values[last]
+				start = last + 1
 			end
 		end
 		for index = start, limit, step do
