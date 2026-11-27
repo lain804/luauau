@@ -1,5 +1,125 @@
 # Benchmark results
 
+## Vararg forwarding and numeric rotations
+
+The pinned standalone is from `4d4856b`, with SHA-256
+`1400cb4ce26a7d5a81c3ee34f9d44a1339321fb727401ffae2fa47e945af81f3`.
+It matches the bundle pinned by `tools/campaign.py`. Measurements used Luau
+0.748 in interpreter mode on Linux x86-64, Intel Core i5-12450H. The timing
+runs used one pinned performance core. Guest bytecode was v14 at `-O2 -g2`.
+Three processes shuffled workloads with consecutive seeds starting at 1462
+for scale 1 and 2117 for scale 3. They rotated engine order in each set of
+17 and 13 warm trials, respectively, and verified every returned tuple against
+host Luau. Speedups use the median of paired pinned/current ratios for each
+workload.
+
+| Workload | Host ms at 1× | Pinned ms at 1× | Current ms at 1× | Paired speedup at 1× | Paired speedup at 3× |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Registers | 2.938 | 31.707 | 10.731 | 2.955× | 2.948× |
+| Callback chain | 2.263 | 56.865 | 42.315 | 1.349× | 1.361× |
+| Tuple router | 2.234 | 62.765 | 52.599 | 1.218× | 1.224× |
+| Rotations holdout | 1.314 | 14.263 | 5.412 | 2.647× | 2.686× |
+| Forwarding holdout | 4.259 | 117.690 | 92.833 | 1.258× | 1.261× |
+
+The 26 pinned regular workloads improved **1.0608×** by geometric mean at
+scale 1 and **1.0632×** at scale 3. Per-process geomeans ranged from 1.0484×
+to 1.0654× and 1.0589× to 1.0661×, respectively. The slowest paired medians
+were array scan at scale 1 (0.968×) and branch state at scale 3 (0.993×).
+The identical-bundle control measured 0.953× for array scan and 0.9985×
+overall. At scale 5, the array scan rerun measured 1.000×, metamethods 0.998×,
+and short reductions 1.016× over 51 pairs each. A 3% paired sign test with a
+Bonferroni correction over 28 workloads and two directions flagged all five
+table rows as faster at both scales and flagged zero regressions. Packets
+and sensor frames still took about 30× the host time at scale 1. The two
+holdouts were measured after selecting the implementation and are outside the
+pinned score. They exercise mixed rotation masks with a descending fractional
+step and two-argument prefixes through alternating upvalue and parameter
+callees.
+
+The exact closed-form workloads are reported separately. At scale 1, affine
+measured 3.08 to 2.70 µs (1.098× paired) and progressions measured 288.89 to
+290.62 µs (0.985× paired). At scale 3, affine measured 2.67 to 2.46 µs
+(1.086× paired) and progressions measured 760.27 to 759.19 µs (1.001×
+paired). Affine timings are close to the clock floor.
+
+At scale 1, the medians across the 30 workloads moved from 150.67 to 153.24 µs
+for translation, 3.68 to 4.14 µs for binding, and 52.60 to 49.76 ms for first
+execution. At scale 3, those medians were 132.12 to 132.35 µs, 3.11 to 3.23 µs,
+and 138.81 to 123.88 ms. Across both scales, the largest observed increases
+were call-shapes translation (192.10 to 225.06 µs at scale 3), call-shapes
+binding (3.36 to 5.53 µs at scale 1), and records first execution (288.44 to
+293.00 ms at scale 3). Each translation and binding block used 80 loads per
+workload and process. The largest retained translation heap increase was the
+forwarding holdout (22.74 to 23.23 KiB per module), followed by callback chain
+(31.98 to 32.46 KiB). A
+focused heap probe retained 80 bindings of the same module and their close
+functions. After a scale-0 execution to populate the closure cache, callback
+chain increased from 2.31 to 2.51 KiB per binding and tuple router from 2.26
+to 2.41 KiB. The standalone grew from **117,755 to 125,610 bytes**.
+
+**Profile and experiments.** At scale 6 the host sampler attributed 93% of
+packet, 92% of sensor-frame, 76% of callback-chain, and 77% of tuple-router
+weighted samples to `execute`. Host disassembly showed that the raw-vararg
+wrapper still called `table.create` and entered `execute`, which fetched the
+decoded row and operands with `GETTABLE` and `GETTABLEN`. In the first
+forwarding prototype, the host also emitted calls for parameter selection
+because the bundle uses environment reflection. The final wrapper selects host
+locals directly. The opcode census counted 22,500 fewer register-frame
+allocations in callback chain and 17,000 fewer in tuple router per scale-1 run.
+The rotation kernel uses host arithmetic on locals and carries the returned
+values into the next iteration. Register-table reads and writes occur at the
+loop boundaries.
+
+| Experiment | Paired result | Decision |
+| --- | --- | --- |
+| Lower two open-return paths into a wrapper without a guest register frame | The first prototype improved callback chain by 1.18–1.29× and tuple router by 1.17–1.20× across three processes. | Keep the wrapper with direct local selection. |
+| Keep a chain of four-register rotations in host locals | Registers improved by about 2.9×. The fractional-step holdout improved by 2.65× at scale 1. | Keep the numeric kernel. |
+| Fuse a dynamic import with its following argument move and one-result call | At scale 2, sensor frames improved by 1.051–1.057× and packets changed by 1.004–1.008× across three processes. | Leave the prototype out of the release. It helped one profiled workload. |
+| Fuse dynamic table read, add, and writeback | At scale 2, packets improved by 1.049–1.054× across three processes. Graph and sensor frames stayed within 0.4% of the control. | Leave the prototype out of the release. It helped one profiled workload. |
+
+Forwarding accepts whole prototypes with one or two open-return paths, private
+temporaries, and arguments derived from fixed parameters and the original host
+varargs. Each call reads the current callee before applying any argument
+arithmetic. An unsupported shape starts in the interpreter at its entry PC.
+Hooks or guest environment introspection use the existing wrapper, and an
+embedded coverage instruction makes the shape ineligible. The tests exercise
+callee replacement during `__unm`, shutdown before the call, yields,
+callable tables, nil-bearing tuples, error identity, and the exact traced
+opcode sequence.
+
+Rotation chains require disjoint carried registers, scratch slots outside
+those registers, and numeric live inputs. If a runtime guard fails, execution
+continues from the original `FORNPREP` with untouched registers. The kernel
+commits the final scratch values and loop index along with the carried values.
+The tests exercise scratch alias rejection, empty and descending loops,
+signed zero, NaN, overflow, and a nonnumeric guard miss with an observable
+metamethod that executes once. A generated comparison also matched host
+Luau for all 16 add/subtract masks at each of the four supported chain
+lengths, using six input sets per prototype.
+
+**Optional host acceleration.** The offline AOT probe ran registers in
+3.03 ms, against 10.62 ms for the new portable bundle and 2.94 ms for host
+Luau in separate checksum-verified trials. Its arithmetic and damped-motion
+times were within 2% of the portable bundle. The probe is keyed to the
+compiled input bytes. A separate CLI `--codegen` run measured 2.176×, 1.343×,
+and 1.242× paired gains over the pinned bundle for registers, callback chain,
+and tuple router, respectively. Those results are outside the portable score.
+
+Both builds passed 83 differential cases at `-O0`, `-O1`, `-O2`, and
+`-O2 -g0`, and both passed the API suite. Historical compilers emitted every
+version from v3 through v14, with 50 source-compatible cases at v3 and 83 per
+version from v4 through v14. Darklua 0.19.0 reproduced and exercised the
+single-file artifact in an isolated consumer. Performance was verified on
+Linux x86-64.
+
+```sh
+mkdir -p .luauau-speed
+git show 4d4856b:dist/Luauau.luau > .luauau-speed/Pinned.luau
+python3 tools/campaign.py --output .luauau-speed/scale1.tsv --processes 3 --samples 17 --loads 80 --seed 1462
+python3 tools/run.py bench --engines native candidate bundle --candidate .luauau-speed/Pinned.luau --processes 3 --samples 13 --loads 80 --shuffle-seed 2117 --scale 3 --cold
+python3 tools/build.py --check
+```
+
 ## Portable kernels and open tuples
 
 The integrated bundle was compared directly with `f6c65a1` on Windows x64, Intel Core i5-12600K, and the Luau 0.747 interpreter. Guest bytecode was v14 at `-O2 -g2`. Three processes shuffled workload order with seeds 247–249, used 17 warm samples per engine and 80 loads, and verified the host checksum for every execution. Speedups are medians of paired prior/current ratios across the 51 samples.
