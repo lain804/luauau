@@ -2025,11 +2025,117 @@ local function analyzeSingleton(proto)
 	return nil
 end
 
+local forwardComparison = {
+	[28] = function(a, b) return a <= b end,
+	[29] = function(a, b) return a < b end,
+	[31] = function(a, b) return not (a <= b) end,
+	[32] = function(a, b) return not (a < b) end,
+}
+
+local function forwardTail(code, first, last, params)
+	local args, call, finish = code[last - 2], code[last - 1], code[last]
+	local callee = code[first]
+	local base = callee[2]
+	local prefix = last - first - 3
+	if prefix < 0 or prefix > 2 or not base or base <= params
+		or args[1] ~= 63 or args[2] ~= base + prefix + 1 or args[3] ~= 0
+		or call[1] ~= 21 or call[2] ~= base or call[3] ~= 0 or call[4] ~= 0
+		or finish[1] ~= 22 or finish[2] ~= base or finish[3] ~= 0 then
+		return nil
+	end
+	local fromUpvalue, source = callee[1] == 9, callee[3]
+	if not fromUpvalue and (callee[1] ~= 6 or source > params) then return nil end
+	local input, transform, second
+	if prefix >= 1 then
+		local row = code[first + 1]
+		local op = row[1]
+		input = row[3]
+		if row[2] ~= base + 1 or not input or input > params then return nil end
+		if op == 51 then
+			transform = function(x) return -x end
+		elseif op == 39 or op == 40 then
+			local k = row[5]
+			transform = if op == 39 then function(x) return x + k end else function(x) return x - k end
+		elseif op ~= 6 then
+			return nil
+		end
+	end
+	if prefix == 2 then
+		local row = code[first + 2]
+		if row[1] ~= 6 or row[2] ~= base + 2 or row[3] > params then return nil end
+		second = row[3]
+	end
+	return {source, fromUpvalue, input, transform, second}
+end
+
+local function analyzeForward(proto)
+	local code, params = proto.code, proto.numparams
+	if not proto.usesVarargs or params < 1 or params > 3 or #code < 5 or #code > 15 then return nil end
+	-- All temporaries are private and both paths end in an unmodified open return.
+	local literal, branch = code[2], code[3]
+	local compare = forwardComparison[branch[1] ]
+	if literal[1] == 5 and literal[2] > params and compare then
+		local temp, left, right, dest = literal[2], branch[2], branch[3], branch[6]
+		local literalFirst = left == temp and right <= params
+		if (literalFirst or (right == temp and left <= params)) and dest >= 8 and dest <= #code - 3 then
+			local fall = forwardTail(code, 4, dest - 1, params)
+			local taken = forwardTail(code, dest, #code, params)
+			if fall and taken then
+				return {"forward", fall, taken, compare, if literalFirst then right else left, literal[5], literalFirst}
+			end
+		end
+	end
+	local tail = forwardTail(code, 2, #code, params)
+	if tail then return {"forward", tail} end
+	return nil
+end
+
+local function bindForward(plan, params, upvalues, live, returnIfAlive)
+	local fall, taken, compare, test, literal, literalFirst = table.unpack(plan, 2, 7)
+	local function run(a, b, c, ...)
+		if not live[1] then return end
+		local tail = fall
+		if compare then
+			local value = if test == 1 then a elseif test == 2 then b else c
+			local jump
+			if literalFirst then jump = compare(literal, value) else jump = compare(value, literal) end
+			if not live[1] then return end
+			if jump then tail = taken end
+		end
+		local source, input, transform, second = tail[1], tail[3], tail[4], tail[5]
+		local callee
+		if tail[2] then
+			local cell = upvalues[source]
+			callee = cell[1][cell[2] ]
+		else
+			callee = if source == 1 then a elseif source == 2 then b else c
+		end
+		if not input then return returnIfAlive(callee(...)) end
+		local x = if input == 1 then a elseif input == 2 then b else c
+		if transform then
+			x = transform(x)
+			if not live[1] then return end
+		end
+		if second then
+			local y = if second == 1 then a elseif second == 2 then b else c
+			return returnIfAlive(callee(x, y, ...))
+		end
+		return returnIfAlive(callee(x, ...))
+	end
+	if params == 1 then
+		return function(a, ...) return run(a, nil, nil, ...) end
+	elseif params == 2 then
+		return function(a, b, ...) return run(a, b, nil, ...) end
+	end
+	return run
+end
+
 local function analyze(proto)
+	if proto.usesVarargs then return analyzeForward(proto) end
 	return analyzeRecurrence(proto) or analyzeSingleton(proto) or analyzeExpressions(proto)
 end
 
-return table.freeze({analyze = analyze})
+return table.freeze({analyze = analyze, bindForward = bindForward})
 end function __DARKLUA_BUNDLE_MODULES.d():typeof(__modImpl())local v=__DARKLUA_BUNDLE_MODULES.cache.d if not v then v={c=__modImpl()}__DARKLUA_BUNDLE_MODULES.cache.d=v end return v.c end end do local function __modImpl()--!optimize 2
 
 local function bind(row, nextPc)
@@ -3212,7 +3318,10 @@ local function load(input, environment, options)
 		local params, stackSize = proto.numparams, proto.maxstacksize
 		local frame = if virtualEnvironments then {env = closureEnvironment, threadEnvironment = threadEnvironment} else nil
 		local plan = callPlans[proto]
-		if plan and plan[1] == "recurrence" then
+		if plan and plan[1] == "forward" then
+			if not lineState then lineState = {alive} end
+			return CallKernels.bindForward(plan, params, upvalues, lineState, returnIfAlive)
+		elseif plan and plan[1] == "recurrence" then
 			local source, limit, increment, multiplier = plan[2], plan[3], plan[4], plan[5]
 			local function wrapped(...)
 				local depth, x = ...

@@ -980,7 +980,10 @@ local function load(input, environment, options)
 		local params, stackSize = proto.numparams, proto.maxstacksize
 		local frame = if virtualEnvironments then {env = closureEnvironment, threadEnvironment = threadEnvironment} else nil
 		local plan = callPlans[proto]
-		if plan and plan[1] == "recurrence" then
+		if plan and plan[1] == "forward" then
+			if not lineState then lineState = {alive} end
+			return CallKernels.bindForward(plan, params, upvalues, lineState, returnIfAlive)
+		elseif plan and plan[1] == "recurrence" then
 			local source, limit, increment, multiplier = plan[2], plan[3], plan[4], plan[5]
 			local function wrapped(...)
 				local depth, x = ...

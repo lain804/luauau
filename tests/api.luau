@@ -82,6 +82,37 @@ assert(suspended[3] == nil and suspended[5] == nil)
 stopForwarding()
 local stopped = table.pack(coroutine.resume(forwardingThread))
 assert(stopped.n == 1 and stopped[1])
+
+-- Version 3 for function(callee, value, ...) return callee(-value, ...) end.
+local forwardInstructions = string.pack("<I4I4I4I4I4I4", 65 + 2 * 256, 6 + 2 * 256, 51 + 3 * 256 + 65536,
+	63 + 4 * 256, 21 + 2 * 256, 22 + 2 * 256)
+local forwardPlan = string.char(3, 0, 1, 5, 2, 0, 1, 6)
+	.. forwardInstructions .. string.rep("\0", 7)
+local stopPlan
+local apply, closePlan = VM.load(forwardPlan, {})
+stopPlan = closePlan
+local closedDuringTransform = setmetatable({}, {
+	__unm = function()
+		stopPlan()
+		return 4
+	end,
+})
+assert(select("#", apply(function() error("closed before call") end, closedDuringTransform)) == 0)
+
+local trace = {}
+local tracedForward = VM.load(forwardPlan, {}, {
+	callHooks = {stepHook = function(_, info) trace[#trace + 1] = info.name end},
+})
+local forwarded = table.pack(tracedForward(function(...) return ... end, 4, nil, "value", nil))
+assert(forwarded.n == 4 and forwarded[1] == -4 and forwarded[3] == "value")
+assert(table.concat(trace, ",") == "PREPVARARGS,MOVE,MINUS,GETVARARGS,CALL,RETURN")
+
+local coveredForward = VM.deserialize(string.char(3, 0, 1, 5, 2, 0, 1, 7)
+	.. forwardInstructions:sub(1, 4) .. string.pack("<I4", 69) .. forwardInstructions:sub(5)
+	.. string.char(0, 0, 0, 0, 1, 3) .. string.rep("\0", 7) .. string.pack("<i4", 7) .. "\0\0")
+local covered = VM.load(coveredForward, {})
+assert(covered(function(x) return x end, 5) == -5)
+VM.getcoverage(coveredForward, nil, function(_, _, _, counts) assert(counts[7] == 1) end)
 print("Coverage, hooks, close, and tail-result checks passed")
 
 -- FASTCALL2 with two preparatory moves, a two-part import, and a fixed CALL.
