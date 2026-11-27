@@ -115,6 +115,36 @@ assert(covered(function(x) return x end, 5) == -5)
 VM.getcoverage(coveredForward, nil, function(_, _, _, counts) assert(counts[7] == 1) end)
 print("Coverage, hooks, close, and tail-result checks passed")
 
+-- Check the loop control and scratch registers after a rotation, including aliased scratch.
+local function rotationFixture(scratch)
+	local instructions = string.pack("<I4I4I4I4I4I4I4I4",
+		56 + 6 * 65536,
+		33 + scratch * 256 + 4 * 65536 + 2 * 2^24,
+		34 + 4 * 256 + 5 * 65536 + 2 * 2^24,
+		33 + 5 * 256 + 6 * 65536 + 2 * 2^24,
+		34 + 6 * 256 + 3 * 65536 + 2 * 2^24,
+		6 + 3 * 256 + scratch * 65536,
+		57 + (65536 - 6) * 65536,
+		22 + 2 * 256 + 7 * 65536)
+	return string.char(3, 0, 1, 8, 7, 0, 0, 8) .. instructions .. string.rep("\0", 7)
+end
+local rotate = VM.load(rotationFixture(7), {})
+local index, a, b, c, d, scratch = rotate(3, 1, 1, 10, 20, 30, 40)
+assert(index == 4 and a == 42 and b == 8 and c == 22 and d == 28 and scratch == 42)
+index, a, b, c, d, scratch = rotate(0, 1, 1, 10, 20, 30, 40)
+assert(index == 1 and a == 10 and b == 20 and c == 30 and d == 40 and scratch == nil)
+local aliasedRotate = VM.load(rotationFixture(6), {})
+index, a, b, c, d, scratch = aliasedRotate(1, 1, 1, 10, 20, 30, 40)
+assert(index == 2 and a == 9 and b == 29 and c == 22 and d == 9 and scratch == nil)
+
+local loopSteps = 0
+local tracedRotate = VM.load(rotationFixture(7), {}, {
+	callHooks = {stepHook = function(_, info)
+		if info.name == "FORNLOOP" then loopSteps += 1 end
+	end},
+})
+assert(tracedRotate(3, 1, 1, 10, 20, 30, 40) == 4 and loopSteps == 3)
+
 -- FASTCALL2 with two preparatory moves, a two-part import, and a fixed CALL.
 local function importFixture(returnCount)
 	local path = 0x80000400

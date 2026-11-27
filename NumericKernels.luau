@@ -310,4 +310,23 @@ local blocks = table.freeze({
 	end,
 })
 
-return table.freeze({recurrences = recurrences, blocks = blocks})
+local rotations = table.freeze({
+	function(a, b, c, d, x) return b + x, c + x, d + x, a + x end,
+	function(a, b, c, d, x) return b + x, c + x, d + x, a - x end,
+	function(a, b, c, d, x) return b + x, c + x, d - x, a + x end,
+	function(a, b, c, d, x) return b + x, c + x, d - x, a - x end,
+	function(a, b, c, d, x) return b + x, c - x, d + x, a + x end,
+	function(a, b, c, d, x) return b + x, c - x, d + x, a - x end,
+	function(a, b, c, d, x) return b + x, c - x, d - x, a + x end,
+	function(a, b, c, d, x) return b + x, c - x, d - x, a - x end,
+	function(a, b, c, d, x) return b - x, c + x, d + x, a + x end,
+	function(a, b, c, d, x) return b - x, c + x, d + x, a - x end,
+	function(a, b, c, d, x) return b - x, c + x, d - x, a + x end,
+	function(a, b, c, d, x) return b - x, c + x, d - x, a - x end,
+	function(a, b, c, d, x) return b - x, c - x, d + x, a + x end,
+	function(a, b, c, d, x) return b - x, c - x, d + x, a - x end,
+	function(a, b, c, d, x) return b - x, c - x, d - x, a + x end,
+	function(a, b, c, d, x) return b - x, c - x, d - x, a - x end,
+})
+
+return table.freeze({recurrences = recurrences, blocks = blocks, rotations = rotations})

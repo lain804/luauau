@@ -451,6 +451,78 @@ local function blockRegion(base, blocks, inputs)
 	end
 end
 
+local function rotationRegion(base, stages, inputs)
+	local first, second, third, fourth = table.unpack(stages)
+	local run1 = first[6]
+	local run2, run3, run4 = second and second[6], third and third[6], fourth and fourth[6]
+	local function read(r, stage)
+		return r[stage[1]], r[stage[2]], r[stage[3]], r[stage[4]]
+	end
+	local function write(r, stage, a, b, c, d)
+		r[stage[1]], r[stage[2]], r[stage[3]], r[stage[4]], r[stage[5]] = a, b, c, d, a
+	end
+	return function(r)
+		local limit, step, start = r[base], r[base + 1], r[base + 2]
+		if not numericBounds(limit, step, start) then return false end
+		for _, register in inputs do
+			if type(r[register]) ~= "number" then return false end
+		end
+		local a, b, c, d = read(r, first)
+		local e, f, g, h, i, j, k, l, m, n, o, p
+		if second then e, f, g, h = read(r, second) end
+		if third then i, j, k, l = read(r, third) end
+		if fourth then m, n, o, p = read(r, fourth) end
+		local last
+		for index = start, limit, step do
+			a, b, c, d = run1(a, b, c, d, index)
+			if run2 then e, f, g, h = run2(e, f, g, h, d) end
+			if run3 then i, j, k, l = run3(i, j, k, l, h) end
+			if run4 then m, n, o, p = run4(m, n, o, p, l) end
+			last = index
+		end
+		if last ~= nil then
+			write(r, first, a, b, c, d)
+			if second then write(r, second, e, f, g, h) end
+			if third then write(r, third, i, j, k, l) end
+			if fourth then write(r, fourth, m, n, o, p) end
+			r[base + 2] = last + step
+		end
+		return true
+	end
+end
+
+local function bindRotations(base, body)
+	-- shortcut: four stages fit the local tuple, revisit for longer hot chains.
+	if #body % 5 ~= 0 or #body > 20 then return nil end
+	local stages, lanes, scratch = {}, {}, {}
+	local input = base + 2
+	for i = 1, #body, 5 do
+		local a, b, c, d, copy = body[i], body[i + 1], body[i + 2], body[i + 3], body[i + 4]
+		local stage = {copy[2], b[2], c[2], d[2], a[2]}
+		if copy[1] ~= 6 or copy[3] ~= a[2] then return nil end
+		local mask = 0
+		for lane = 1, 4 do
+			local row = body[i + lane - 1]
+			local op, register = row[1], stage[lane]
+			local source = stage[lane % 4 + 1]
+			if (op ~= 33 and op ~= 34) or row[3] ~= source or row[4] ~= input or lanes[register] then
+				return nil
+			end
+			lanes[register] = true
+			mask = mask * 2 + op - 33
+		end
+		-- A scratch may be shared across stages, but cannot overlap a carried value.
+		scratch[stage[5]] = true
+		stage[6] = kernels.rotations[mask + 1]
+		stages[#stages + 1] = stage
+		input = d[2]
+	end
+	for register in scratch do
+		if lanes[register] then return nil end
+	end
+	return stages
+end
+
 local function analyzeRegion(code, pc, exit, base)
 	local written = {[base] = true, [base + 1] = true, [base + 2] = true}
 	local body, inputs = {}, {}
@@ -482,6 +554,8 @@ local function analyzeRegion(code, pc, exit, base)
 		body[#body + 1] = {op, a, b, c}
 	end
 	if #body >= 4 and (body[1][1] == 33 or body[1][1] == 34) then
+		local stages = bindRotations(base, body)
+		if stages then return rotationRegion(base, stages, inputs) end
 		local blocks = bindNumericBlocks(body)
 		if blocks then return blockRegion(base, blocks, inputs) end
 	end

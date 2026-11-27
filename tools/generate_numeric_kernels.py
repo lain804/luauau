@@ -40,7 +40,12 @@ def generate():
             "		end",
             "	end,",
         ])
-    return "\n".join([*lines, "})", "", "return table.freeze({recurrences = recurrences, blocks = blocks})", ""]).encode()
+    lines.extend(["})", "", "local rotations = table.freeze({"])
+    for a, b, c, d in product("+-", repeat=4):
+        lines.append(f"\tfunction(a, b, c, d, x) return b {a} x, c {b} x, d {c} x, a {d} x end,")
+    return "\n".join([
+        *lines, "})", "", "return table.freeze({recurrences = recurrences, blocks = blocks, rotations = rotations})", "",
+    ]).encode()
 
 
 def main():
