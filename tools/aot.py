@@ -22,6 +22,8 @@ end
 local compiled = {
     %s
 }
+local wrappedRuns = setmetatable({}, {__mode = "k"})
+
 local function find(bytes)
     return compiled[if typeof(bytes) == "buffer" then buffer.tostring(bytes) else bytes]
 end
@@ -32,16 +34,23 @@ local function load(input, environment, settings)
     local run = find(input)
     if not run then return fallback, close end
     local alive = true
-    return function(...)
+    local function wrapped(...)
         if alive then return run(fallback, ...) end
-    end, function()
+    end
+    wrappedRuns[wrapped] = fallback
+    return wrapped, function()
         alive = false
         close()
     end
 end
 
+local function getcoverage(run, protoId, callback)
+    return VM.getcoverage(wrappedRuns[run] or run, protoId, callback)
+end
+
 local exports = table.clone(VM)
 exports.load, exports.luau_load, exports.lua_load = load, load, load
+exports.getcoverage, exports.luau_getcoverage = getcoverage, getcoverage
 return table.freeze(exports)
 """
 
