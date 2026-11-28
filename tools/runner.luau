@@ -242,10 +242,29 @@ local function checkLoader(exports, bytes)
 	rejects(typed:sub(1, 9) .. "\001\255" .. typed:sub(11)) -- invalid function signature metadata
 end
 
-local function test(engines, cases)
+local function test(engines, cases, opcodeCoverage)
 	local failures = 0
+	local seen, transitions = {}, {}
+	local previous = setmetatable({}, {__mode = "k"})
+	local function step(_, record, proto)
+		local name = record.name
+		seen[name] = true
+		local prior = previous[record]
+		if prior then
+			transitions[prior .. " -> " .. name] = true
+		end
+		previous[record] = name
+		if name == "NEWCLOSURE" or name == "DUPCLOSURE" then
+			local index = table.find(proto.wordpc, record.pc)
+			if proto.code[index][7] then seen.CAPTURE = true end
+		end
+	end
+	local traced = {callHooks = {stepHook = step}}
 	for _, case in cases do
 		local name, bytes, native, needsEnv = unpack(case, 1, 4)
+		-- Protected iteration uses a forwarding coroutine with hooks enabled.
+		local trace = opcodeCoverage and name ~= "tests/semantics/protected_iteration.luau"
+		if opcodeCoverage and not trace then print("trace skipped\t" .. name) end
 		local expectedReturn, expectedOutput
 		for _, engine in engines do
 			local engineName, exports = unpack(engine)
@@ -257,7 +276,8 @@ local function test(engines, cases)
 			end
 			local ok, result = pcall(function()
 				if exports then
-					return pack(exports.luau_load(bytes, env, settings(engine))())
+					local config = if trace and not engineName:match("^fiu") then traced else settings(engine)
+					return pack(exports.luau_load(bytes, env, config)())
 				end
 				return pack((if needsEnv then setfenv(native, env) else native)())
 			end)
@@ -281,6 +301,15 @@ local function test(engines, cases)
 	end
 	assert(failures == 0, tostring(failures) .. " differential failures")
 	print(#cases .. " differential cases across " .. #engines .. " engines")
+	if opcodeCoverage then
+		local names = {}
+		for name in seen do names[#names + 1] = name end
+		table.sort(names)
+		local count = 0
+		for _ in transitions do count += 1 end
+		print(string.format("opcodes\t%d\t%s", #names, table.concat(names, ",")))
+		print(string.format("opcode transitions\t%d", count))
+	end
 end
 
 return { bench = bench, test = test }

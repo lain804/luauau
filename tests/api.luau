@@ -233,6 +233,15 @@ assert(done and value == 21 and table.concat(lookups, ",") == "lib,read")
 namespace.read = function(x, y) return x * y end
 assert(read(8, 13) == 104 and table.concat(lookups, ",") == "lib,read,lib")
 
+local staticEnv = {lib = {read = function() return "fixed" end}}
+local staticOptions = {useImportConstants = true, staticEnvironment = staticEnv, bytecodeVersion = 3}
+local fixed = VM.load(imported, lookupEnv, staticOptions)
+assert(fixed(0, 0) == "fixed")
+staticEnv.lib.read = function() return "replacement" end
+assert(fixed(0, 0) == "fixed" and VM.load(imported, {}, staticOptions)(0, 0) == "replacement")
+local withExtensions = VM.load(imported, {}, {extensions = {lib = staticEnv.lib}})
+assert(withExtensions(0, 0) == "replacement" and table.concat(lookups, ",") == "lib,read,lib")
+
 local keepArgs = VM.load(importFixture(3), lookupEnv)
 local product, left, right = keepArgs(4, 5)
 assert(product == 20 and left == 4 and right == 5)

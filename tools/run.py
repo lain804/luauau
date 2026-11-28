@@ -88,6 +88,8 @@ def run(args, paths, optimization):
             sample_times = str(args.sample_times or args.processes > 1).lower()
             arguments += (f", {args.samples}, {args.loads}, {args.scale}, {sample_times}, "
                           f"{args.repeat}, {str(args.cold).lower()}")
+        elif args.opcode_coverage:
+            arguments += ", true"
         setup = 'local runner = require("../tools/runner")\n' + f"runner.{args.mode}({arguments})\n"
         driver = directory / "driver.luau"
         driver.write_text(setup, encoding="ascii")
@@ -118,6 +120,7 @@ def main():
     parser.add_argument("--filter", default="", help="substring of the case path")
     parser.add_argument("--samples", type=positive, default=7, help="steady-state execution samples per engine")
     parser.add_argument("--sample-times", action="store_true", help="emit paired execution samples in trial order")
+    parser.add_argument("--opcode-coverage", action="store_true", help="trace differential tests and report covered opcodes")
     parser.add_argument("--loads", type=positive, default=40, help="load iterations per workload")
     parser.add_argument("--scale", type=positive, default=1, help="work per execution as a multiple of the default")
     parser.add_argument("--repeat", type=positive, default=1, help="benchmark invocations per timed sample at fixed scale")
@@ -147,6 +150,9 @@ def main():
         parser.error("no cases matched")
     if args.mode == "bench" and "native" not in args.engines:
         parser.error("benchmarks require the native engine for checksum verification")
+    if args.opcode_coverage and (args.mode != "test" or args.engines[0] != "native"
+                                 or not {"luauau", "bundle", "candidate"}.intersection(args.engines)):
+        parser.error("--opcode-coverage requires test mode with native first and a Luauau engine")
     for optimization in args.optimization or ([0, 1, 2] if args.mode == "test" else [2]):
         for index in range(args.processes):
             ordered = paths
