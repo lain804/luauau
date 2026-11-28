@@ -6,9 +6,9 @@ local bytes = string.char(3, 0, 1, 1, 0, 0, 0, 2)
 	.. string.char(0, 0, 0, 0, 1, 1, 0, 1)
 	.. string.pack("<i4", 9)
 	.. string.char(0, 0)
-local module = VM.deserialize(buffer.fromstring(bytes), {bytecodeVersion = 3})
 local steps, interrupts = 0, 0
-local run, close = VM.load(module, {}, {
+local run, close = VM.load(buffer.fromstring(bytes), {}, {
+	bytecodeVersion = 3,
 	callHooks = {
 		stepHook = function(_, info)
 			steps += 1
@@ -25,13 +25,14 @@ run()
 close()
 run()
 assert(steps == 4 and interrupts == 2)
-VM.getcoverage(module, nil, function(_, _, depth, counts, maxLine)
+VM.getcoverage(run, nil, function(_, _, depth, counts, maxLine)
 	assert(depth == 0 and counts[9] == 2 and maxLine == 10)
 end)
+assert(VM.deserialize == nil and VM.luau_deserialize == nil and VM.lua_deserialize == nil)
 
 local marker = {}
 local panic = false
-local fail = VM.load(module, {}, {
+local fail = VM.load(bytes, {}, {
 	errorHandling = true,
 	callHooks = {
 		stepHook = function() error(marker, 0) end,
@@ -107,12 +108,12 @@ local forwarded = table.pack(tracedForward(function(...) return ... end, 4, nil,
 assert(forwarded.n == 4 and forwarded[1] == -4 and forwarded[3] == "value")
 assert(table.concat(trace, ",") == "PREPVARARGS,MOVE,MINUS,GETVARARGS,CALL,RETURN")
 
-local coveredForward = VM.deserialize(string.char(3, 0, 1, 5, 2, 0, 1, 7)
+local coveredBytecode = string.char(3, 0, 1, 5, 2, 0, 1, 7)
 	.. forwardInstructions:sub(1, 4) .. string.pack("<I4", 69) .. forwardInstructions:sub(5)
-	.. string.char(0, 0, 0, 0, 1, 3) .. string.rep("\0", 7) .. string.pack("<i4", 7) .. "\0\0")
-local covered = VM.load(coveredForward, {})
+	.. string.char(0, 0, 0, 0, 1, 3) .. string.rep("\0", 7) .. string.pack("<i4", 7) .. "\0\0"
+local covered = VM.load(coveredBytecode, {})
 assert(covered(function(x) return x end, 5) == -5)
-VM.getcoverage(coveredForward, nil, function(_, _, _, counts) assert(counts[7] == 1) end)
+VM.getcoverage(covered, nil, function(_, _, _, counts) assert(counts[7] == 1) end)
 print("Coverage, hooks, close, and tail-result checks passed")
 
 -- Check the loop control and scratch registers after a rotation, including aliased scratch.

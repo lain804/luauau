@@ -9,15 +9,14 @@ Copy [dist/Luauau.luau](dist/Luauau.luau) into your project and require it direc
 ```luau
 local VM = require("./Luauau")
 
-local module = VM.deserialize(bytes, { bytecodeVersion = VM.latestVersion })
-local run, close = VM.load(module, environment)
+local run, close = VM.load(bytes, environment, { bytecodeVersion = VM.latestVersion })
 local result = run(argument)
+close()
 ```
 
-- `deserialize(bytes, settings?)` validates a string or buffer and prepares an opaque module for repeated use. By default it detects the version from the header. Set `bytecodeVersion` to require an exact version. Compiler diagnostics and malformed input produce Luau errors during loading.
-- `load(bytesOrModule, environment?, settings?)` returns the callable chunk and a close function. Each binding has its own environment and closure cache. Call the chunk repeatedly or bind the same module to several environments. If omitted, the environment is a fresh table that inherits the host globals. An explicit environment controls the globals available to the guest.
+- `load(bytes, environment?, settings?)` validates and deserializes the bytecode, then returns the callable chunk and a close function. By default it detects the version from the header. Set `bytecodeVersion` to require an exact version. If omitted, the environment is a fresh table that inherits the host globals. An explicit environment controls the globals available to the guest.
 - `newsettings()` returns mutable settings. `validatesettings(settings)` validates the settings table. The equivalent `luau_*` names are exported for callers familiar with Fiu.
-- `getcoverage(module, protoId?, callback)` reports bytecode coverage. The callback receives the prototype name, definition line, depth, line-to-hit mapping, and highest source line. Use coverage-instrumented bytecode with line information.
+- `getcoverage(run, protoId?, callback)` reports bytecode coverage for a chunk returned by `load`. The callback receives the prototype name, definition line, depth, line-to-hit mapping, and highest source line. Use coverage-instrumented bytecode with line information.
 
 `errorHandling = true` annotates string errors with guest function names, source lines, original bytecode PCs, and opcodes. Error objects keep their identity. `callHooks` supports `stepHook`, `interruptHook`, and `panicHook`. Hooks receive a one-based register array and a debug record with the original one-based word PC and a zero-based register top. Tracing and hooks use the ordinary call and loop paths.
 
@@ -54,7 +53,7 @@ luau tests/api.luau
 python tools/run.py bench --samples 11 --loads 80
 ```
 
-Tests compare assertions, return tuples, and captured output with host Luau at compiler optimization levels 0, 1, and 2. Loader tests exercise versions 3-14, exact-version matching, truncation, malformed metadata, and bad instruction operands and targets. The benchmark runs equivalent, checksum-verified workloads and measures translation, binding, and repeated execution separately. `--candidate path/to/Alternative.luau` with `--engines native luauau candidate` compares a local implementation with the same workloads.
+Tests compare assertions, return tuples, and captured output with host Luau at compiler optimization levels 0, 1, and 2. Loader tests exercise versions 3-14, exact-version matching, truncation, malformed metadata, and bad instruction operands and targets. The benchmark runs equivalent, checksum-verified workloads and measures loading and repeated execution. `--candidate path/to/Alternative.luau` with `--engines native luauau candidate` compares a local implementation with the same workloads.
 
 Research runs can add `--cold` for first execution, `--repeat` to batch short workloads at the same scale, and `--processes 3 --shuffle-seed 247` for independently shuffled CLI processes. Include `native-mutable` alongside `native` to compare a host function bound to an environment like the VM's. The census reports instruction transitions, call shapes, allocations, and selected fast-path activity. Use the ordinary benchmark command for timings.
 

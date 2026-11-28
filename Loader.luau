@@ -2,7 +2,6 @@
 
 local MIN_VERSION = 3
 local LATEST_VERSION = 14
-local loaded = setmetatable({}, {__mode = "k"})
 
 local opNames = table.freeze({
 	"NOP", "BREAK", "LOADNIL", "LOADB", "LOADN", "LOADK", "MOVE", "GETGLOBAL", "SETGLOBAL",
@@ -702,9 +701,7 @@ local function parse(input, options)
 	local main = protos[mainId]
 	verify(main and main.nups == 0, "invalid main prototype")
 	verify(cursor == size, "trailing data")
-	local module = table.freeze({version = version, typesVersion = typesVersion, main = main, protos = table.freeze(protos)})
-	loaded[module] = true
-	return module
+	return table.freeze({version = version, typesVersion = typesVersion, main = main, protos = table.freeze(protos)})
 end
 
 local function load(input, options)
@@ -730,8 +727,4 @@ local function load(input, options)
 	return parse(input, options)
 end
 
-local function isLoaded(value)
-	return loaded[value] == true
-end
-
-return table.freeze({load = load, isLoaded = isLoaded, opNames = opNames, latestVersion = LATEST_VERSION, minVersion = MIN_VERSION})
+return table.freeze({load = load, opNames = opNames, latestVersion = LATEST_VERSION, minVersion = MIN_VERSION})

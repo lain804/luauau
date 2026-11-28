@@ -118,7 +118,7 @@ def main():
     parser.add_argument("--filter", default="", help="substring of the case path")
     parser.add_argument("--samples", type=positive, default=7, help="steady-state execution samples per engine")
     parser.add_argument("--sample-times", action="store_true", help="emit paired execution samples in trial order")
-    parser.add_argument("--loads", type=positive, default=40, help="iterations for each loading phase")
+    parser.add_argument("--loads", type=positive, default=40, help="load iterations per workload")
     parser.add_argument("--scale", type=positive, default=1, help="work per execution as a multiple of the default")
     parser.add_argument("--repeat", type=positive, default=1, help="benchmark invocations per timed sample at fixed scale")
     parser.add_argument("--cold", action="store_true", help="also measure first execution of each benchmark binding")
