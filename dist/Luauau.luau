@@ -2958,7 +2958,10 @@ local function load(bytecode, environment, options)
 							end
 							return unpack(registers, a, if b == 0 then top else a + b - 2)
 						elseif op == 21 then -- CALL
-							if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
+							if interruptHook then
+								interruptHook(registers, debugging, proto, module, upvalues)
+								if not alive then break end
+							end
 							local f, b, c = registers[a], ins[3], ins[4]
 							if c == 2 then
 								if b == 2 then
@@ -3219,13 +3222,19 @@ local function load(bytecode, environment, options)
 					else
 						if op < 72 then
 							if op == 57 then -- FORNLOOP
-								if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
+								if interruptHook then
+									interruptHook(registers, debugging, proto, module, upvalues)
+									if not alive then break end
+								end
 								local step, limit = registers[a + 1], registers[a]
 								local index = registers[a + 2] + step
 								registers[a + 2] = index
 								if (if step > 0 then index <= limit else limit <= index) then pc = ins[6] end
 							elseif op == 58 then -- FORGLOOP
-								if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
+								if interruptHook then
+									interruptHook(registers, debugging, proto, module, upvalues)
+									if not alive then break end
+								end
 								local it, state, control = registers[a], registers[a + 1], registers[a + 2]
 								local count, first = ins[3], a + 3
 								if count == 2 then

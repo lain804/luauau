@@ -28,6 +28,18 @@ assert(steps == 4 and interrupts == 2)
 VM.getcoverage(run, nil, function(_, _, depth, counts, maxLine)
 	assert(depth == 0 and counts[9] == 2 and maxLine == 10)
 end)
+local independent, stopIndependent = VM.luau_load(bytes)
+VM.luau_getcoverage(independent, nil, function(_, _, _, counts)
+	assert(counts[9] == 0)
+end)
+independent()
+stopIndependent()
+stopIndependent()
+independent()
+VM.getcoverage(independent, nil, function(_, _, _, counts)
+	assert(counts[9] == 1)
+end)
+assert(not pcall(VM.getcoverage, function() end, nil, function() end))
 assert(VM.deserialize == nil and VM.luau_deserialize == nil and VM.lua_deserialize == nil)
 
 local marker = {}
@@ -50,6 +62,28 @@ local tail = string.char(3, 1, 6) .. "finish"
 	.. string.char(1, 1, 0, 0, 0, 4)
 	.. string.pack("<I4I4I4I4", 7, 0, 21 + 65536, 22)
 	.. string.char(1, 3, 1, 0, 0, 0, 0, 0, 0)
+
+-- The decoder receives the instruction word, including operands, and skips AUX.
+local encoded = string.gsub(tail, "\007\000\000\000", "\248\000\000\000", 1)
+encoded = string.gsub(encoded, "\021\000\001\000", "\234\000\001\000", 1)
+encoded = string.gsub(encoded, "\022\000\000\000", "\233\000\000\000", 1)
+local settings = VM.newsettings()
+settings.bytecodeVersion = 3
+local decoded = {}
+settings.decodeOp = function(word)
+	decoded[#decoded + 1] = word
+	return bit32.bxor(word, 255)
+end
+local environment = {finish = function() return "first" end}
+local first, closeFirst = VM.load(encoded, environment, settings)
+local second = VM.lua_load(tail, {finish = function() return "second" end})
+assert(table.concat(decoded, ",") == "248,65770,233")
+assert(first() == "first" and second() == "second")
+environment.finish = function() return "changed" end
+assert(first() == "changed")
+closeFirst()
+assert(select("#", first()) == 0 and second() == "second")
+
 local stopTail
 local runTail, closeTail = VM.load(tail, {finish = function()
 	stopTail()
@@ -57,6 +91,18 @@ local runTail, closeTail = VM.load(tail, {finish = function()
 end})
 stopTail = closeTail
 assert(select("#", runTail()) == 0)
+
+local stopFromHook
+local stoppedFromHook, closeFromHook = VM.load(tail, {
+	finish = function() error("called after close") end,
+}, {
+	callHooks = {interruptHook = function(_, info)
+		assert(info.name == "CALL")
+		stopFromHook()
+	end},
+})
+stopFromHook = closeFromHook
+assert(select("#", stoppedFromHook()) == 0)
 
 local opcodes = {}
 local tracedTail = VM.load(tail, {finish = function() return nil, 5, nil end}, {
