@@ -18,6 +18,8 @@ close()
 - `newsettings()` returns mutable settings. `validatesettings(settings)` validates the settings table. The equivalent `luau_*` names are exported for callers familiar with Fiu.
 - `getcoverage(run, protoId?, callback)` reports bytecode coverage for a chunk returned by `load`. The callback receives the prototype name, definition line, depth, line-to-hit mapping, and highest source line. Use coverage-instrumented bytecode with line information.
 
+To migrate a Fiu-style `deserialize(bytes, settings)` followed by `load(module, environment, settings)`, pass the original bytes, environment, and settings to `load`. Pass the returned run closure to `getcoverage`. Each load decodes the bytes and owns its environment, coverage counters, and close state. Keep the run closure to call the same binding again.
+
 `errorHandling = true` annotates string errors with guest function names, source lines, original bytecode PCs, and opcodes. Error objects keep their identity. `callHooks` supports `stepHook`, `interruptHook`, and `panicHook`. Hooks receive a one-based register array and a debug record with the original one-based word PC and a zero-based register top. Tracing and hooks use the ordinary call and loop paths.
 
 `extensions` can supply globals ahead of the environment. Dynamic imports look up the current environment. For an explicitly fixed import environment, enable `useImportConstants` and supply `staticEnvironment`. Each import is then resolved once per binding. `vectorCtor` and `vectorSize` customize vector constants for hosts with a different vector library. `decodeOp` can transform the instruction word for a custom opcode encoding.
@@ -50,10 +52,14 @@ Initialize the pinned Fiu submodule and put the official `luau` and `luau-compil
 git submodule update --init
 python tools/run.py test
 luau tests/api.luau
+luau tests/opcodes.luau
+python tools/run.py test --engines native luauau bundle --opcode-coverage
 python tools/run.py bench --samples 11 --loads 80
 ```
 
 Tests compare assertions, return tuples, and captured output with host Luau at compiler optimization levels 0, 1, and 2. Loader tests exercise versions 3-14, exact-version matching, truncation, malformed metadata, and bad instruction operands and targets. The benchmark runs equivalent, checksum-verified workloads and measures loading and repeated execution. `--candidate path/to/Alternative.luau` with `--engines native luauau candidate` compares a local implementation with the same workloads.
+
+The opcode report counts instructions observed with a step hook and transitions between successive steps in the same guest frame. Verified closure captures are included in the opcode count. The protected-iteration fixture uses ordinary execution because the traced iterator takes a different coroutine path. The standalone opcode fixtures cover the instructions the compiler corpus does not emit or reach.
 
 Research runs can add `--cold` for first execution, `--repeat` to batch short workloads at the same scale, and `--processes 3 --shuffle-seed 247` for independently shuffled CLI processes. Include `native-mutable` alongside `native` to compare a host function bound to an environment like the VM's. The census reports instruction transitions, call shapes, allocations, and selected fast-path activity. Use the ordinary benchmark command for timings.
 

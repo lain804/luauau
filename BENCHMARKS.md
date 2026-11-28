@@ -1,5 +1,74 @@
 # Benchmark results
 
+## Single-step load migration
+
+Windows x64, Intel Core i5-12600K, Luau interpreter, and v14 guest bytecode at
+`-O2 -g2`. The suite ran 30 workloads in three shuffled processes with 13
+checksum-verified warm samples per workload and engine per process. The two
+comparisons used the legacy bundle `bc15bde`, the initial single-step loader
+`2f50d70`, and the reviewed bundle.
+
+| Comparison | Load speedup | Warm speedup | First execution speedup |
+| --- | ---: | ---: | ---: |
+| Legacy byte input to initial single-step load | 1.014× | 1.001× | 1.004× |
+| Initial single-step load to reviewed bundle | 1.048× | 0.998× | 1.018× |
+
+Each value is the geometric mean of per-workload median paired ratios. Load
+includes closing each binding and covers all 30 workloads. Execution covers
+28 workloads, with affine and progressions measured separately because they use
+exact reductions. A 3% paired sign test with a Bonferroni correction found no
+warm workload changes in either comparison. The second run used 120 loads per
+workload and process. Its median across workloads moved from **63.53 to
+58.32 µs** per load.
+
+| Workload | Host warm ms | Initial warm ms | Reviewed warm ms | Initial load µs | Reviewed load µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Registers | 1.038 | 4.574 | 4.629 | 52.91 | 53.70 |
+| Callback chain | 0.944 | 15.850 | 15.853 | 96.94 | 97.54 |
+| Sensor frames | 0.658 | 17.579 | 17.933 | 112.59 | 100.81 |
+| Packets | 0.919 | 28.325 | 28.070 | 115.45 | 115.28 |
+| Records | 10.045 | 43.433 | 43.157 | 113.33 | 111.27 |
+
+Reviewed affine and progressions took 2.5 µs and 96.7 µs per warm run.
+The affine measurement is close to the clock floor.
+
+In a separate five-sample run, the reviewed bundle was **8.65×** faster
+than pinned Fiu and **8.39×** faster than tuned Fiu over the 28 regular
+workloads, using the geometric mean of median warm times. All 30 workloads
+matched the host checksum. Median load times were 62.33 µs for the bundle,
+28.79 µs for Fiu, and 26.31 µs for tuned Fiu.
+
+The loader now builds only the execution plans a binding can use. In an
+additional five-workload test with a no-op step hook, paired load speedups
+ranged from **1.16× to 1.37×** across 39 samples of 220 loads per variant.
+The legacy API could bind a previously decoded module in **1.23–2.05 µs**
+across the same workloads. Loading the original bytes into another binding
+is still **39–80×** the cost of that legacy bind in the paired test, with
+environment and coverage state isolated per load.
+
+Both entry points passed 83 differential cases at all three compiler
+optimization levels with and without debug metadata. Historical compilers
+emitted v3 through v14, with 50 cases for v3 and 83 for each later version.
+An additional generated run covered 192 combinations of numeric operations,
+branches, open arguments and results, method calls, protected calls, and
+table constructors at each optimization level. Step tracing reached 79
+opcodes and up to 1,209 distinct adjacent pairs. Hand-assembled fixtures
+covered the eight accepted opcodes outside that corpus. The userdata tests
+used proxy metamethods and the supplied method handler. `CMPPROTO` exercised
+the conservative guard fallback.
+
+```sh
+mkdir -p .luauau-migration-audit
+git show 2f50d70:dist/Luauau.luau > .luauau-migration-audit/Initial.luau
+python tools/run.py bench --engines native bundle candidate --candidate .luauau-migration-audit/Initial.luau --processes 3 --samples 13 --loads 120 --cold --shuffle-seed 9012
+python tools/run.py bench --engines native fiu fiu-fast bundle --samples 5 --loads 30 --shuffle-seed 4518
+python tools/run.py test --engines native luauau bundle --opcode-coverage
+luau tests/opcodes.luau
+```
+
+For the migration-only comparison, run from `2f50d70` with `bc15bde` as the
+candidate bundle, 80 loads, and shuffle seed 4017.
+
 ## Vararg forwarding and numeric rotations
 
 The pinned standalone is from `4d4856b`, with SHA-256
