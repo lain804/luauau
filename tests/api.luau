@@ -40,7 +40,19 @@ VM.getcoverage(independent, nil, function(_, _, _, counts)
 	assert(counts[9] == 1)
 end)
 assert(not pcall(VM.getcoverage, function() end, nil, function() end))
-assert(VM.deserialize == nil and VM.luau_deserialize == nil and VM.lua_deserialize == nil)
+assert(VM.deserialize == VM.luau_deserialize and VM.deserialize == VM.lua_deserialize)
+local coverageModule = VM.deserialize(bytes)
+local countFirst, stopFirst = VM.load(coverageModule)
+local countSecond = VM.luau_load(coverageModule)
+countFirst()
+stopFirst()
+countFirst()
+countSecond()
+for _, target in {coverageModule, countSecond} do
+	VM.getcoverage(target, nil, function(_, _, _, counts)
+		assert(counts[9] == 2)
+	end)
+end
 
 local marker = {}
 local panic = false
@@ -83,6 +95,20 @@ environment.finish = function() return "changed" end
 assert(first() == "changed")
 closeFirst()
 assert(select("#", first()) == 0 and second() == "second")
+
+table.clear(decoded)
+local encodedBuffer = buffer.fromstring(encoded)
+local module = VM.luau_deserialize(encodedBuffer, settings)
+buffer.fill(encodedBuffer, 0, 0)
+assert(not pcall(VM.load, table.clone(module), {}))
+assert(not pcall(VM.load, module, {}, {bytecodeVersion = 4}))
+assert(not pcall(VM.deserialize, encoded, {bytecodeVersion = 4}))
+local firstBinding, closeBinding = VM.lua_load(module, environment, settings)
+local secondBinding = VM.load(module, {finish = function() return "separate" end})
+assert(firstBinding() == "changed" and secondBinding() == "separate")
+assert(table.concat(decoded, ",") == "248,65770,233")
+closeBinding()
+assert(select("#", firstBinding()) == 0 and secondBinding() == "separate")
 
 local stopTail
 local runTail, closeTail = VM.load(tail, {finish = function()
@@ -185,7 +211,7 @@ index, a, b, c, d, scratch = aliasedRotate(1, 1, 1, 10, 20, 30, 40)
 assert(index == 2 and a == 9 and b == 29 and c == 22 and d == 9 and scratch == nil)
 
 local loopSteps = 0
-local tracedRotate = VM.load(rotationFixture(7), {}, {
+local tracedRotate = VM.load(VM.deserialize(rotationFixture(7)), {}, {
 	callHooks = {stepHook = function(_, info)
 		if info.name == "FORNLOOP" then loopSteps += 1 end
 	end},
@@ -208,6 +234,7 @@ local function importFixture(returnCount)
 end
 
 local imported = importFixture(1)
+local importedModule = VM.deserialize(imported)
 local lookups = {}
 local namespace = setmetatable({}, {
 	__index = function(_, key)
@@ -224,7 +251,7 @@ local lookupEnv = setmetatable({}, {
 		return namespace
 	end,
 })
-local read = VM.load(imported, lookupEnv)
+local read = VM.load(importedModule, lookupEnv)
 local readerThread = coroutine.create(read)
 local ready, phase = coroutine.resume(readerThread, 8, 13)
 assert(ready and phase == "calling")
@@ -235,10 +262,10 @@ assert(read(8, 13) == 104 and table.concat(lookups, ",") == "lib,read,lib")
 
 local staticEnv = {lib = {read = function() return "fixed" end}}
 local staticOptions = {useImportConstants = true, staticEnvironment = staticEnv, bytecodeVersion = 3}
-local fixed = VM.load(imported, lookupEnv, staticOptions)
+local fixed = VM.load(importedModule, lookupEnv, staticOptions)
 assert(fixed(0, 0) == "fixed")
 staticEnv.lib.read = function() return "replacement" end
-assert(fixed(0, 0) == "fixed" and VM.load(imported, {}, staticOptions)(0, 0) == "replacement")
+assert(fixed(0, 0) == "fixed" and VM.load(importedModule, {}, staticOptions)(0, 0) == "replacement")
 local withExtensions = VM.load(imported, {}, {extensions = {lib = staticEnv.lib}})
 assert(withExtensions(0, 0) == "replacement" and table.concat(lookups, ",") == "lib,read,lib")
 

@@ -14,11 +14,18 @@ local result = run(argument)
 close()
 ```
 
-- `load(bytes, environment?, settings?)` validates and deserializes the bytecode, then returns the callable chunk and a close function. By default it detects the version from the header. Set `bytecodeVersion` to require an exact version. If omitted, the environment is a fresh table that inherits the host globals. An explicit environment controls the globals available to the guest.
+- `load(bytesOrModule, environment?, settings?)` returns the callable chunk and a close function. It accepts a string, buffer, or module returned by `deserialize`. If omitted, the environment is a fresh table that inherits the host globals. An explicit environment controls the globals available to the guest.
+- `deserialize(bytes, settings?)` validates and prepares bytecode once. Pass the module to each `load` when you need separate environments or close functions for the same bytecode. It detects the version from the header. Set `bytecodeVersion` to require an exact version during deserialization or when binding.
 - `newsettings()` returns mutable settings. `validatesettings(settings)` validates the settings table. The equivalent `luau_*` names are exported for callers familiar with Fiu.
-- `getcoverage(run, protoId?, callback)` reports bytecode coverage for a chunk returned by `load`. The callback receives the prototype name, definition line, depth, line-to-hit mapping, and highest source line. Use coverage-instrumented bytecode with line information.
+- `getcoverage(moduleOrRun, protoId?, callback)` reports bytecode coverage for a prepared module or a chunk returned by `load`. Bindings of the same module share its coverage counters. The callback receives the prototype name, definition line, depth, line-to-hit mapping, and highest source line. Use coverage-instrumented bytecode with line information.
 
-To migrate a Fiu-style `deserialize(bytes, settings)` followed by `load(module, environment, settings)`, pass the original bytes, environment, and settings to `load`. Pass the returned run closure to `getcoverage`. Each load decodes the bytes and owns its environment, coverage counters, and close state. Keep the run closure to call the same binding again.
+```luau
+local module = VM.deserialize(bytes, { bytecodeVersion = VM.latestVersion })
+local runA, closeA = VM.load(module, environmentA)
+local runB, closeB = VM.load(module, environmentB)
+```
+
+Pass decoding options such as `decodeOp` to `deserialize` and execution options such as `callHooks` to `load`. Direct bytecode loads take both kinds of options in one settings table.
 
 `errorHandling = true` annotates string errors with guest function names, source lines, original bytecode PCs, and opcodes. Error objects keep their identity. `callHooks` supports `stepHook`, `interruptHook`, and `panicHook`. Hooks receive a one-based register array and a debug record with the original one-based word PC and a zero-based register top. Tracing and hooks use the ordinary call and loop paths.
 

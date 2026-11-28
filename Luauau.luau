@@ -57,6 +57,7 @@ local function validatesettings(options)
 end
 
 local EMPTY = table.freeze({})
+local preparedModules = setmetatable({}, {__mode = "k"})
 local loadedRuns = setmetatable({}, {__mode = "k"})
 local frames = setmetatable({}, {__mode = "kv"})
 local hostGetfenv, hostSetfenv = getfenv, setfenv
@@ -218,6 +219,18 @@ local function prepare(module, trace, staticImports)
 	end
 	return loops, calls, imports, virtualEnvironments
 end
+
+local function deserialize(bytecode, options)
+	if options == nil then
+		options = EMPTY
+	else
+		validatesettings(options)
+	end
+	local module = Loader.load(bytecode, options)
+	preparedModules[module] = {prepare(module, false, nil)}
+	return module
+end
+
 local function fromArguments(f, registers, a, b, top)
 	if b == 2 then
 		return f(registers[a + 1])
@@ -335,13 +348,21 @@ local function emptyTableShape(arraySize, capacity)
 	return shape
 end
 
-local function load(bytecode, environment, options)
+local function load(input, environment, options)
 	if options == nil then
 		options = EMPTY
 	else
 		validatesettings(options)
 	end
-	local module = Loader.load(bytecode, options)
+	local module, prepared
+	if type(input) == "table" then
+		prepared = preparedModules[input]
+		assert(prepared, "expected bytecode or a module returned by deserialize")
+		module = input
+		assert(options.bytecodeVersion == nil or options.bytecodeVersion == module.version, "bytecode version does not match settings")
+	else
+		module = Loader.load(input, options)
+	end
 	local env = environment
 	if env == nil then
 		env = setmetatable({}, {__index = hostGetfenv(0)})
@@ -353,7 +374,15 @@ local function load(bytecode, environment, options)
 	local stepHook, interruptHook, panicHook = hooks.stepHook, hooks.interruptHook, hooks.panicHook
 	local trace = options.errorHandling or stepHook or interruptHook or panicHook
 	local staticImports = if options.useImportConstants then options.staticEnvironment or EMPTY else nil
-	local loopPlans, callPlans, importPlans, virtualEnvironments = prepare(module, trace, staticImports)
+	local loopPlans, callPlans, importPlans, virtualEnvironments
+	if prepared then
+		loopPlans = if trace then EMPTY else prepared[1]
+		callPlans = if trace then EMPTY else prepared[2]
+		importPlans = if trace or staticImports then EMPTY else prepared[3]
+		virtualEnvironments = prepared[4]
+	else
+		loopPlans, callPlans, importPlans, virtualEnvironments = prepare(module, trace, staticImports)
+	end
 	local threadEnvironments = if virtualEnvironments then setmetatable({}, {__mode = "k"}) else nil
 	local function threadEnvironment(replacement)
 		local thread = coroutine.running()
@@ -1149,9 +1178,9 @@ local function load(bytecode, environment, options)
 	end
 end
 
-local function getcoverage(run, protoid, callback)
-	local module = loadedRuns[run]
-	assert(module, "expected a chunk returned by load")
+local function getcoverage(input, protoid, callback)
+	local module = if preparedModules[input] then input else loadedRuns[input]
+	assert(module, "expected a module returned by deserialize or a chunk returned by load")
 	assert(type(callback) == "function", "expected a coverage callback")
 	local root = if protoid == nil then module.main else module.protos[protoid]
 	assert(root ~= nil, "invalid prototype")
@@ -1179,12 +1208,15 @@ end
 return table.freeze({
 	latestVersion = Loader.latestVersion,
 	load = load,
+	deserialize = deserialize,
 	newsettings = newsettings,
 	validatesettings = validatesettings,
 	getcoverage = getcoverage,
 	luau_load = load,
+	luau_deserialize = deserialize,
 	luau_newsettings = newsettings,
 	luau_validatesettings = validatesettings,
 	luau_getcoverage = getcoverage,
 	lua_load = load,
+	lua_deserialize = deserialize,
 })

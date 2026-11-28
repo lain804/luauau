@@ -22,16 +22,23 @@ end
 local compiled = {
     %s
 }
+local prepared = setmetatable({}, {__mode = "k"})
 local wrappedRuns = setmetatable({}, {__mode = "k"})
 
 local function find(bytes)
     return compiled[if typeof(bytes) == "buffer" then buffer.tostring(bytes) else bytes]
 end
 
+local function deserialize(bytes, settings)
+    local module = VM.deserialize(bytes, settings)
+    if settings == nil then prepared[module] = find(bytes) end
+    return module
+end
+
 local function load(input, environment, settings)
     local fallback, close = VM.load(input, environment, settings)
     if settings ~= nil then return fallback, close end
-    local run = find(input)
+    local run = if type(input) == "table" then prepared[input] else find(input)
     if not run then return fallback, close end
     local alive = true
     local function wrapped(...)
@@ -49,6 +56,7 @@ local function getcoverage(run, protoId, callback)
 end
 
 local exports = table.clone(VM)
+exports.deserialize, exports.luau_deserialize, exports.lua_deserialize = deserialize, deserialize, deserialize
 exports.load, exports.luau_load, exports.lua_load = load, load, load
 exports.getcoverage, exports.luau_getcoverage = getcoverage, getcoverage
 return table.freeze(exports)

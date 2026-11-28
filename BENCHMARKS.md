@@ -1,5 +1,25 @@
 # Benchmark results
 
+## Reusable bytecode modules restored
+
+In a focused follow-up on the same Windows host, `load(module, env)` reused
+the bytecode and execution plans produced by `deserialize(bytes)`. Each
+measurement closed the binding after loading. Three processes rotated the
+variant order and timed 13 rounds of 220 loads per workload and variant.
+Each variant's returned tuple was checked before timing.
+
+| Workload | Legacy module bind µs | Restored module bind µs | Restored direct byte load µs |
+| --- | ---: | ---: | ---: |
+| Callback chain | 1.214 | 0.909 | 100.013 |
+| Packets | 1.250 | 0.697 | 113.048 |
+| Records | 1.368 | 0.708 | 112.148 |
+| Registers | 1.384 | 0.929 | 52.650 |
+| Sensor frames | 1.245 | 0.685 | 99.768 |
+
+The table reports per-workload medians. The module timings exclude the
+one-time decode and preparation cost. The single-step migration results below
+record the period before the reusable path was restored.
+
 ## Single-step load migration
 
 Windows x64, Intel Core i5-12600K, Luau interpreter, and v14 guest bytecode at
