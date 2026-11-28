@@ -25,20 +25,18 @@ local compiled = {
 local prepared = setmetatable({}, {__mode = "k"})
 local wrappedRuns = setmetatable({}, {__mode = "k"})
 
-local function find(bytes)
-    return compiled[if typeof(bytes) == "buffer" then buffer.tostring(bytes) else bytes]
-end
-
 local function deserialize(bytes, settings)
     local module = VM.deserialize(bytes, settings)
-    if settings == nil then prepared[module] = find(bytes) end
+    if settings == nil then
+        prepared[module] = compiled[if typeof(bytes) == "buffer" then buffer.tostring(bytes) else bytes]
+    end
     return module
 end
 
-local function load(input, environment, settings)
-    local fallback, close = VM.load(input, environment, settings)
+local function load(module, environment, settings)
+    local fallback, close = VM.load(module, environment, settings)
     if settings ~= nil then return fallback, close end
-    local run = if type(input) == "table" then prepared[input] else find(input)
+    local run = prepared[module]
     if not run then return fallback, close end
     local alive = true
     local function wrapped(...)

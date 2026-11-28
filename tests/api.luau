@@ -6,8 +6,14 @@ local bytes = string.char(3, 0, 1, 1, 0, 0, 0, 2)
 	.. string.char(0, 0, 0, 0, 1, 1, 0, 1)
 	.. string.pack("<i4", 9)
 	.. string.char(0, 0)
+for _, input in {bytes, buffer.fromstring(bytes)} do
+	for _, load in {VM.load, VM.luau_load, VM.lua_load} do
+		local ok, message = pcall(load, input)
+		assert(not ok and string.find(message, "module returned by deserialize", 1, true))
+	end
+end
 local steps, interrupts = 0, 0
-local run, close = VM.load(buffer.fromstring(bytes), {}, {
+local run, close = VM.load(VM.deserialize(buffer.fromstring(bytes)), {}, {
 	bytecodeVersion = 3,
 	callHooks = {
 		stepHook = function(_, info)
@@ -28,7 +34,7 @@ assert(steps == 4 and interrupts == 2)
 VM.getcoverage(run, nil, function(_, _, depth, counts, maxLine)
 	assert(depth == 0 and counts[9] == 2 and maxLine == 10)
 end)
-local independent, stopIndependent = VM.luau_load(bytes)
+local independent, stopIndependent = VM.luau_load(VM.deserialize(bytes))
 VM.luau_getcoverage(independent, nil, function(_, _, _, counts)
 	assert(counts[9] == 0)
 end)
@@ -56,7 +62,7 @@ end
 
 local marker = {}
 local panic = false
-local fail = VM.load(bytes, {}, {
+local fail = VM.load(coverageModule, {}, {
 	errorHandling = true,
 	callHooks = {
 		stepHook = function() error(marker, 0) end,
@@ -74,6 +80,7 @@ local tail = string.char(3, 1, 6) .. "finish"
 	.. string.char(1, 1, 0, 0, 0, 4)
 	.. string.pack("<I4I4I4I4", 7, 0, 21 + 65536, 22)
 	.. string.char(1, 3, 1, 0, 0, 0, 0, 0, 0)
+local tailModule = VM.deserialize(tail)
 
 -- The decoder receives the instruction word, including operands, and skips AUX.
 local encoded = string.gsub(tail, "\007\000\000\000", "\248\000\000\000", 1)
@@ -87,31 +94,23 @@ settings.decodeOp = function(word)
 	return bit32.bxor(word, 255)
 end
 local environment = {finish = function() return "first" end}
-local first, closeFirst = VM.load(encoded, environment, settings)
-local second = VM.lua_load(tail, {finish = function() return "second" end})
-assert(table.concat(decoded, ",") == "248,65770,233")
-assert(first() == "first" and second() == "second")
-environment.finish = function() return "changed" end
-assert(first() == "changed")
-closeFirst()
-assert(select("#", first()) == 0 and second() == "second")
-
-table.clear(decoded)
 local encodedBuffer = buffer.fromstring(encoded)
 local module = VM.luau_deserialize(encodedBuffer, settings)
 buffer.fill(encodedBuffer, 0, 0)
 assert(not pcall(VM.load, table.clone(module), {}))
 assert(not pcall(VM.load, module, {}, {bytecodeVersion = 4}))
 assert(not pcall(VM.deserialize, encoded, {bytecodeVersion = 4}))
-local firstBinding, closeBinding = VM.lua_load(module, environment, settings)
+local firstBinding, closeBinding = VM.lua_load(module, environment, {bytecodeVersion = 3})
 local secondBinding = VM.load(module, {finish = function() return "separate" end})
+assert(firstBinding() == "first")
+environment.finish = function() return "changed" end
 assert(firstBinding() == "changed" and secondBinding() == "separate")
 assert(table.concat(decoded, ",") == "248,65770,233")
 closeBinding()
 assert(select("#", firstBinding()) == 0 and secondBinding() == "separate")
 
 local stopTail
-local runTail, closeTail = VM.load(tail, {finish = function()
+local runTail, closeTail = VM.load(tailModule, {finish = function()
 	stopTail()
 	return "discarded"
 end})
@@ -119,7 +118,7 @@ stopTail = closeTail
 assert(select("#", runTail()) == 0)
 
 local stopFromHook
-local stoppedFromHook, closeFromHook = VM.load(tail, {
+local stoppedFromHook, closeFromHook = VM.load(tailModule, {
 	finish = function() error("called after close") end,
 }, {
 	callHooks = {interruptHook = function(_, info)
@@ -131,7 +130,7 @@ stopFromHook = closeFromHook
 assert(select("#", stoppedFromHook()) == 0)
 
 local opcodes = {}
-local tracedTail = VM.load(tail, {finish = function() return nil, 5, nil end}, {
+local tracedTail = VM.load(tailModule, {finish = function() return nil, 5, nil end}, {
 	callHooks = {stepHook = function(_, info)
 		opcodes[#opcodes + 1] = info.name
 	end},
@@ -144,7 +143,7 @@ local forwarding = string.char(3, 1, 6) .. "finish"
 	.. string.char(1, 2, 0, 0, 1, 6)
 	.. string.pack("<I4I4I4I4I4I4", 65, 7, 0, 63 + 256, 21, 22)
 	.. string.char(1, 3, 1, 0, 0, 0, 0, 0, 0)
-local forward, stopForwarding = VM.load(forwarding, {finish = function(...)
+local forward, stopForwarding = VM.load(VM.deserialize(forwarding), {finish = function(...)
 	coroutine.yield(marker, ...)
 	return "discarded"
 end})
@@ -159,8 +158,8 @@ assert(stopped.n == 1 and stopped[1])
 -- Version 3 for function(callee, value, ...) return callee(-value, ...) end.
 local forwardInstructions = string.pack("<I4I4I4I4I4I4", 65 + 2 * 256, 6 + 2 * 256, 51 + 3 * 256 + 65536,
 	63 + 4 * 256, 21 + 2 * 256, 22 + 2 * 256)
-local forwardPlan = string.char(3, 0, 1, 5, 2, 0, 1, 6)
-	.. forwardInstructions .. string.rep("\0", 7)
+local forwardPlan = VM.deserialize(string.char(3, 0, 1, 5, 2, 0, 1, 6)
+	.. forwardInstructions .. string.rep("\0", 7))
 local stopPlan
 local apply, closePlan = VM.load(forwardPlan, {})
 stopPlan = closePlan
@@ -183,7 +182,7 @@ assert(table.concat(trace, ",") == "PREPVARARGS,MOVE,MINUS,GETVARARGS,CALL,RETUR
 local coveredBytecode = string.char(3, 0, 1, 5, 2, 0, 1, 7)
 	.. forwardInstructions:sub(1, 4) .. string.pack("<I4", 69) .. forwardInstructions:sub(5)
 	.. string.char(0, 0, 0, 0, 1, 3) .. string.rep("\0", 7) .. string.pack("<i4", 7) .. "\0\0"
-local covered = VM.load(coveredBytecode, {})
+local covered = VM.load(VM.deserialize(coveredBytecode), {})
 assert(covered(function(x) return x end, 5) == -5)
 VM.getcoverage(covered, nil, function(_, _, _, counts) assert(counts[7] == 1) end)
 print("Coverage, hooks, close, and tail-result checks passed")
@@ -201,17 +200,18 @@ local function rotationFixture(scratch)
 		22 + 2 * 256 + 7 * 65536)
 	return string.char(3, 0, 1, 8, 7, 0, 0, 8) .. instructions .. string.rep("\0", 7)
 end
-local rotate = VM.load(rotationFixture(7), {})
+local rotation = VM.deserialize(rotationFixture(7))
+local rotate = VM.load(rotation, {})
 local index, a, b, c, d, scratch = rotate(3, 1, 1, 10, 20, 30, 40)
 assert(index == 4 and a == 42 and b == 8 and c == 22 and d == 28 and scratch == 42)
 index, a, b, c, d, scratch = rotate(0, 1, 1, 10, 20, 30, 40)
 assert(index == 1 and a == 10 and b == 20 and c == 30 and d == 40 and scratch == nil)
-local aliasedRotate = VM.load(rotationFixture(6), {})
+local aliasedRotate = VM.load(VM.deserialize(rotationFixture(6)), {})
 index, a, b, c, d, scratch = aliasedRotate(1, 1, 1, 10, 20, 30, 40)
 assert(index == 2 and a == 9 and b == 29 and c == 22 and d == 9 and scratch == nil)
 
 local loopSteps = 0
-local tracedRotate = VM.load(VM.deserialize(rotationFixture(7)), {}, {
+local tracedRotate = VM.load(rotation, {}, {
 	callHooks = {stepHook = function(_, info)
 		if info.name == "FORNLOOP" then loopSteps += 1 end
 	end},
@@ -233,8 +233,7 @@ local function importFixture(returnCount)
 		.. string.rep("\0", 6)
 end
 
-local imported = importFixture(1)
-local importedModule = VM.deserialize(imported)
+local importedModule = VM.deserialize(importFixture(1))
 local lookups = {}
 local namespace = setmetatable({}, {
 	__index = function(_, key)
@@ -266,16 +265,16 @@ local fixed = VM.load(importedModule, lookupEnv, staticOptions)
 assert(fixed(0, 0) == "fixed")
 staticEnv.lib.read = function() return "replacement" end
 assert(fixed(0, 0) == "fixed" and VM.load(importedModule, {}, staticOptions)(0, 0) == "replacement")
-local withExtensions = VM.load(imported, {}, {extensions = {lib = staticEnv.lib}})
+local withExtensions = VM.load(importedModule, {}, {extensions = {lib = staticEnv.lib}})
 assert(withExtensions(0, 0) == "replacement" and table.concat(lookups, ",") == "lib,read,lib")
 
-local keepArgs = VM.load(importFixture(3), lookupEnv)
+local keepArgs = VM.load(VM.deserialize(importFixture(3)), lookupEnv)
 local product, left, right = keepArgs(4, 5)
 assert(product == 20 and left == 4 and right == 5)
 
 local called = false
 local stopImport
-local closeAfterLookup, closeImport = VM.load(imported, setmetatable({}, {
+local closeAfterLookup, closeImport = VM.load(importedModule, setmetatable({}, {
 	__index = function()
 		stopImport()
 		return {read = function() called = true end}
@@ -284,7 +283,7 @@ local closeAfterLookup, closeImport = VM.load(imported, setmetatable({}, {
 stopImport = closeImport
 assert(select("#", closeAfterLookup(4, 5)) == 0 and not called)
 
-local importError = VM.load(imported, {lib = setmetatable({}, {
+local importError = VM.load(importedModule, {lib = setmetatable({}, {
 	__index = function() error(marker, 0) end,
 })})
 local importedOk, importedError = pcall(importError, 4, 5)

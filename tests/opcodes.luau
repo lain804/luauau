@@ -20,10 +20,10 @@ local function fixture(version, stack, params, words, strings, constants)
 end
 
 local function check(bytes, expectedTrace, expectedResult, ...)
-	assert(VM.load(bytes)(...) == expectedResult)
+	local module = VM.deserialize(bytes, {bytecodeVersion = string.byte(bytes)})
+	assert(VM.load(module)(...) == expectedResult)
 	local steps = {}
-	local run = VM.load(bytes, nil, {
-		bytecodeVersion = string.byte(bytes),
+	local run = VM.load(module, nil, {
 		callHooks = {stepHook = function(_, info)
 			steps[#steps + 1] = info.name
 		end},
@@ -72,7 +72,7 @@ end
 check(userdataAccess, "SETUDATAKS,GETUDATAKS,NAMECALLUDATA,CALL,RETURN", 42, receiver, 21)
 assert(table.concat(access, ",") == "set,value,double,set,value,double")
 
-local nativeNamecall = VM.load(userdataAccess, {}, {
+local nativeNamecall = VM.load(VM.deserialize(userdataAccess), {}, {
 	useNativeNamecall = true,
 	namecallHandler = function(method, self, input)
 		assert(method == "double" and self == receiver and input == value)
@@ -88,16 +88,17 @@ for _, version in {5, 13} do
 		else "\001\011" .. string.pack("<dddd", 2, -3, 0.5, 4.25)
 	local bytes = fixture(version, 1, 0, {5, 22 + 2 * 65536}, nil, constant)
 	check(bytes, "LOADK,RETURN", vector.create(2, -3, 0.5, 4.25))
-	local run = VM.load(bytes, nil, {vectorSize = 3, vectorCtor = function(...)
+	local module = VM.deserialize(bytes, {vectorSize = 3, vectorCtor = function(...)
 		assert(select("#", ...) == 3)
 		local x, y, z = ...
 		return x + y + z
 	end})
+	local run = VM.load(module)
 	assert(run() == -0.5)
 end
 
 for _, opcode in {1, 62, 86} do
-	local ok, message = pcall(VM.load, fixture(10, 1, 0, {opcode, 22 + 65536}))
+	local ok, message = pcall(VM.deserialize, fixture(10, 1, 0, {opcode, 22 + 65536}))
 	assert(not ok and string.find(message, "unsupported opcode " .. opcode, 1, true))
 end
 

@@ -19,8 +19,9 @@ def replace_once(source, before, after):
 
 
 def canonical(source):
-    source = replace_once(source, "if trace then\n\t\treturn EMPTY, EMPTY, EMPTY, virtualEnvironments",
-                          "if true then\n\t\treturn EMPTY, EMPTY, EMPTY, virtualEnvironments")
+    source = replace_once(source, "\n\tlocal loops = {}\n\tlocal calls = if virtualEnvironments",
+                          "\n\tif true then return EMPTY, EMPTY, EMPTY, virtualEnvironments end"
+                          "\n\tlocal loops = {}\n\tlocal calls = if virtualEnvironments")
     for forwarding in (
         "if c == 0 and not debugging and open == nil then",
         "if not debugging and open == nil then",

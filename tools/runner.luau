@@ -85,6 +85,11 @@ local function settings(engine, staticEnvironment)
 	return nil
 end
 
+local function decode(exports, bytes, config)
+	local deserialize = exports.luau_deserialize
+	return if deserialize then deserialize(bytes, config) else bytes
+end
+
 local function median(samples)
 	table.sort(samples)
 	local mid = math.ceil(#samples / 2)
@@ -120,7 +125,7 @@ local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes,
 			if exports then
 				load, env = exports.luau_load, environment()
 				config = settings(engine, env)
-				fn = load(bytes, env, config)
+				fn = load(decode(exports, bytes, config), env, config)
 			elseif engineName == "native-mutable" then
 				fn = setfenv(case[5], environment())
 			end
@@ -136,7 +141,7 @@ local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes,
 			if exports then
 				local start = os.clock()
 				for _ = 1, loadCount do
-					local _, close = load(bytes, env, config)
+					local _, close = load(decode(exports, bytes, config), env, config)
 					close()
 				end
 				loadTime = string.format("%.2f", 1e6 * (os.clock() - start) / loadCount)
@@ -216,10 +221,13 @@ end
 local function checkLoader(exports, bytes)
 	local load = exports.luau_load
 	local version = string.byte(bytes)
-	assert(type(load(bytes, {}, { bytecodeVersion = version })) == "function")
-	assert(type(load(buffer.fromstring(bytes), {})) == "function")
+	local function loadBytes(input, options)
+		return load(decode(exports, input, options), {}, options)
+	end
+	assert(type(loadBytes(bytes, { bytecodeVersion = version })) == "function")
+	assert(type(loadBytes(buffer.fromstring(bytes))) == "function")
 	local function rejects(candidate, options)
-		local ok, message = pcall(load, candidate, {}, options)
+		local ok, message = pcall(exports.luau_deserialize or loadBytes, candidate, options)
 		assert(not ok and type(message) == "string", "invalid input accepted")
 	end
 	rejects(bytes, { bytecodeVersion = version == 14 and 13 or version + 1 })
@@ -231,7 +239,7 @@ local function checkLoader(exports, bytes)
 	end
 	for oldVersion = 3, 14 do
 		local fixture = versionFixture(oldVersion)
-		assert(load(fixture, {}, { bytecodeVersion = oldVersion })() == 42, "version " .. oldVersion)
+		assert(loadBytes(fixture, { bytecodeVersion = oldVersion })() == 42, "version " .. oldVersion)
 	end
 	local legacy = versionFixture(3)
 	rejects(legacy:sub(1, 8) .. "\255" .. legacy:sub(10)) -- invalid opcode
@@ -277,7 +285,7 @@ local function test(engines, cases, opcodeCoverage)
 			local ok, result = pcall(function()
 				if exports then
 					local config = if trace and not engineName:match("^fiu") then traced else settings(engine)
-					return pack(exports.luau_load(bytes, env, config)())
+					return pack(exports.luau_load(decode(exports, bytes, config), env, config)())
 				end
 				return pack((if needsEnv then setfenv(native, env) else native)())
 			end)

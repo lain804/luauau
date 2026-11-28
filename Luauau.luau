@@ -193,7 +193,7 @@ local function fuseImports(proto)
 	return if fused then table.freeze(fused) else nil
 end
 
-local function prepare(module, trace, staticImports)
+local function prepare(module)
 	local virtualEnvironments = false
 	for _, proto in module.protos do
 		if usesEnvironments(proto) then
@@ -201,19 +201,13 @@ local function prepare(module, trace, staticImports)
 			break
 		end
 	end
-	if trace then
-		return EMPTY, EMPTY, EMPTY, virtualEnvironments
-	end
-
 	local loops = {}
 	local calls = if virtualEnvironments then EMPTY else {}
-	local imports = if virtualEnvironments or staticImports then EMPTY else {}
+	local imports = if virtualEnvironments then EMPTY else {}
 	for _, proto in module.protos do
 		loops[proto] = NumericLoops.analyze(proto)
-		if calls ~= EMPTY then
+		if not virtualEnvironments then
 			calls[proto] = CallKernels.analyze(proto) or FunctionPlans.analyze(proto)
-		end
-		if imports ~= EMPTY then
 			imports[proto] = fuseImports(proto)
 		end
 	end
@@ -227,7 +221,7 @@ local function deserialize(bytecode, options)
 		validatesettings(options)
 	end
 	local module = Loader.load(bytecode, options)
-	preparedModules[module] = {prepare(module, false, nil)}
+	preparedModules[module] = {prepare(module)}
 	return module
 end
 
@@ -348,21 +342,15 @@ local function emptyTableShape(arraySize, capacity)
 	return shape
 end
 
-local function load(input, environment, options)
+local function load(module, environment, options)
+	local prepared = preparedModules[module]
+	assert(prepared, "expected a module returned by deserialize")
 	if options == nil then
 		options = EMPTY
 	else
 		validatesettings(options)
 	end
-	local module, prepared
-	if type(input) == "table" then
-		prepared = preparedModules[input]
-		assert(prepared, "expected bytecode or a module returned by deserialize")
-		module = input
-		assert(options.bytecodeVersion == nil or options.bytecodeVersion == module.version, "bytecode version does not match settings")
-	else
-		module = Loader.load(input, options)
-	end
+	assert(options.bytecodeVersion == nil or options.bytecodeVersion == module.version, "bytecode version does not match settings")
 	local env = environment
 	if env == nil then
 		env = setmetatable({}, {__index = hostGetfenv(0)})
@@ -374,15 +362,10 @@ local function load(input, environment, options)
 	local stepHook, interruptHook, panicHook = hooks.stepHook, hooks.interruptHook, hooks.panicHook
 	local trace = options.errorHandling or stepHook or interruptHook or panicHook
 	local staticImports = if options.useImportConstants then options.staticEnvironment or EMPTY else nil
-	local loopPlans, callPlans, importPlans, virtualEnvironments
-	if prepared then
-		loopPlans = if trace then EMPTY else prepared[1]
-		callPlans = if trace then EMPTY else prepared[2]
-		importPlans = if trace or staticImports then EMPTY else prepared[3]
-		virtualEnvironments = prepared[4]
-	else
-		loopPlans, callPlans, importPlans, virtualEnvironments = prepare(module, trace, staticImports)
-	end
+	local loopPlans = if trace then EMPTY else prepared[1]
+	local callPlans = if trace then EMPTY else prepared[2]
+	local importPlans = if trace or staticImports then EMPTY else prepared[3]
+	local virtualEnvironments = prepared[4]
 	local threadEnvironments = if virtualEnvironments then setmetatable({}, {__mode = "k"}) else nil
 	local function threadEnvironment(replacement)
 		local thread = coroutine.running()

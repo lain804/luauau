@@ -17,8 +17,8 @@ Each variant's returned tuple was checked before timing.
 | Sensor frames | 1.245 | 0.685 | 99.768 |
 
 The table reports per-workload medians. The module timings exclude the
-one-time decode and preparation cost. The single-step migration results below
-record the period before the reusable path was restored.
+one-time decode and preparation cost. This run predates the module-only load
+API. The direct byte column records the old combined setup cost.
 
 ## Single-step load migration
 

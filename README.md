@@ -9,23 +9,18 @@ Copy [dist/Luauau.luau](dist/Luauau.luau) into your project and require it direc
 ```luau
 local VM = require("./Luauau")
 
-local run, close = VM.load(bytes, environment, { bytecodeVersion = VM.latestVersion })
+local module = VM.deserialize(bytes, { bytecodeVersion = VM.latestVersion })
+local run, close = VM.load(module, environment)
 local result = run(argument)
 close()
 ```
 
-- `load(bytesOrModule, environment?, settings?)` returns the callable chunk and a close function. It accepts a string, buffer, or module returned by `deserialize`. If omitted, the environment is a fresh table that inherits the host globals. An explicit environment controls the globals available to the guest.
-- `deserialize(bytes, settings?)` validates and prepares bytecode once. Pass the module to each `load` when you need separate environments or close functions for the same bytecode. It detects the version from the header. Set `bytecodeVersion` to require an exact version during deserialization or when binding.
+- `deserialize(bytes, settings?)` validates and prepares a bytecode string or buffer once. It detects the version from the header. Set `bytecodeVersion` to require an exact version during deserialization or when binding.
+- `load(module, environment?, settings?)` requires a module returned by `deserialize` and returns the callable chunk and a close function. Each call binds the module to its own environment and close function. If omitted, the environment is a fresh table that inherits the host globals.
 - `newsettings()` returns mutable settings. `validatesettings(settings)` validates the settings table. The equivalent `luau_*` names are exported for callers familiar with Fiu.
 - `getcoverage(moduleOrRun, protoId?, callback)` reports bytecode coverage for a prepared module or a chunk returned by `load`. Bindings of the same module share its coverage counters. The callback receives the prototype name, definition line, depth, line-to-hit mapping, and highest source line. Use coverage-instrumented bytecode with line information.
 
-```luau
-local module = VM.deserialize(bytes, { bytecodeVersion = VM.latestVersion })
-local runA, closeA = VM.load(module, environmentA)
-local runB, closeB = VM.load(module, environmentB)
-```
-
-Pass decoding options such as `decodeOp` to `deserialize` and execution options such as `callHooks` to `load`. Direct bytecode loads take both kinds of options in one settings table.
+Pass decoding options such as `decodeOp` to `deserialize` and execution options such as `callHooks` to `load`.
 
 `errorHandling = true` annotates string errors with guest function names, source lines, original bytecode PCs, and opcodes. Error objects keep their identity. `callHooks` supports `stepHook`, `interruptHook`, and `panicHook`. Hooks receive a one-based register array and a debug record with the original one-based word PC and a zero-based register top. Tracing and hooks use the ordinary call and loop paths.
 
@@ -64,7 +59,7 @@ python tools/run.py test --engines native luauau bundle --opcode-coverage
 python tools/run.py bench --samples 11 --loads 80
 ```
 
-Tests compare assertions, return tuples, and captured output with host Luau at compiler optimization levels 0, 1, and 2. Loader tests exercise versions 3-14, exact-version matching, truncation, malformed metadata, and bad instruction operands and targets. The benchmark runs equivalent, checksum-verified workloads and measures loading and repeated execution. `--candidate path/to/Alternative.luau` with `--engines native luauau candidate` compares a local implementation with the same workloads.
+Tests compare assertions, return tuples, and captured output with host Luau at compiler optimization levels 0, 1, and 2. Loader tests exercise versions 3-14, exact-version matching, truncation, malformed metadata, and bad instruction operands and targets. The benchmark runs equivalent, checksum-verified workloads and measures combined decode and bind time separately from repeated execution. `--candidate path/to/Alternative.luau` with `--engines native luauau candidate` compares a local implementation with the same workloads.
 
 The opcode report counts instructions observed with a step hook and transitions between successive steps in the same guest frame. Verified closure captures are included in the opcode count. The protected-iteration fixture uses ordinary execution because the traced iterator takes a different coroutine path. The standalone opcode fixtures cover the instructions the compiler corpus does not emit or reach.
 
