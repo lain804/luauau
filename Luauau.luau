@@ -57,10 +57,6 @@ local function validatesettings(options)
 end
 
 local EMPTY = table.freeze({})
-local optimizedLoops = setmetatable({}, {__mode = "k"})
-local optimizedCalls = setmetatable({}, {__mode = "k"})
-local optimizedImports = setmetatable({}, {__mode = "k"})
-local introspectionModules = setmetatable({}, {__mode = "k"})
 local loadedRuns = setmetatable({}, {__mode = "k"})
 local frames = setmetatable({}, {__mode = "kv"})
 local hostGetfenv, hostSetfenv = getfenv, setfenv
@@ -196,26 +192,31 @@ local function fuseImports(proto)
 	return if fused then table.freeze(fused) else nil
 end
 
-local function prepare(module)
-	if optimizedLoops[module] == nil then
-		local loops, calls, introspection = {}, {}, false
-		local imports
-		for _, proto in module.protos do
-			loops[proto] = NumericLoops.analyze(proto)
-			calls[proto] = CallKernels.analyze(proto) or FunctionPlans.analyze(proto)
-			local fused = fuseImports(proto)
-			if fused then
-				if imports == nil then imports = {} end
-				imports[proto] = fused
-			end
-			introspection = introspection or usesEnvironments(proto)
+local function prepare(module, trace, staticImports)
+	local virtualEnvironments = false
+	for _, proto in module.protos do
+		if usesEnvironments(proto) then
+			virtualEnvironments = true
+			break
 		end
-		optimizedLoops[module] = loops
-		optimizedCalls[module] = calls
-		optimizedImports[module] = imports
-		introspectionModules[module] = introspection
 	end
-	return module
+	if trace then
+		return EMPTY, EMPTY, EMPTY, virtualEnvironments
+	end
+
+	local loops = {}
+	local calls = if virtualEnvironments then EMPTY else {}
+	local imports = if virtualEnvironments or staticImports then EMPTY else {}
+	for _, proto in module.protos do
+		loops[proto] = NumericLoops.analyze(proto)
+		if calls ~= EMPTY then
+			calls[proto] = CallKernels.analyze(proto) or FunctionPlans.analyze(proto)
+		end
+		if imports ~= EMPTY then
+			imports[proto] = fuseImports(proto)
+		end
+	end
+	return loops, calls, imports, virtualEnvironments
 end
 local function fromArguments(f, registers, a, b, top)
 	if b == 2 then
@@ -335,9 +336,12 @@ local function emptyTableShape(arraySize, capacity)
 end
 
 local function load(bytecode, environment, options)
-	if options == nil then options = EMPTY end
-	validatesettings(options)
-	local module = prepare(Loader.load(bytecode, options))
+	if options == nil then
+		options = EMPTY
+	else
+		validatesettings(options)
+	end
+	local module = Loader.load(bytecode, options)
 	local env = environment
 	if env == nil then
 		env = setmetatable({}, {__index = hostGetfenv(0)})
@@ -348,9 +352,8 @@ local function load(bytecode, environment, options)
 	local hooks = options.callHooks or EMPTY
 	local stepHook, interruptHook, panicHook = hooks.stepHook, hooks.interruptHook, hooks.panicHook
 	local trace = options.errorHandling or stepHook or interruptHook or panicHook
-	local loopPlans = if trace then EMPTY else optimizedLoops[module]
-	local virtualEnvironments = introspectionModules[module]
-	local callPlans = if trace or virtualEnvironments then EMPTY else optimizedCalls[module]
+	local staticImports = if options.useImportConstants then options.staticEnvironment or EMPTY else nil
+	local loopPlans, callPlans, importPlans, virtualEnvironments = prepare(module, trace, staticImports)
 	local threadEnvironments = if virtualEnvironments then setmetatable({}, {__mode = "k"}) else nil
 	local function threadEnvironment(replacement)
 		local thread = coroutine.running()
@@ -362,9 +365,7 @@ local function load(bytecode, environment, options)
 	local nativeNamecall = if options.useNativeNamecall then options.namecallHandler else nil
 	local generalized = options.generalizedIteration ~= false
 	local reuseClosures = options.reuseClosures ~= false
-	local staticImports = if options.useImportConstants then options.staticEnvironment or EMPTY else nil
 	local importCache = if staticImports then {} else nil
-	local importPlans = if trace or virtualEnvironments or staticImports then EMPTY else optimizedImports[module] or EMPTY
 	local tableShapes, closureCache = {}, {}
 	local alive = true
 	local lineState

@@ -19,12 +19,8 @@ def replace_once(source, before, after):
 
 
 def canonical(source):
-    for selection in (
-        "if trace then EMPTY else optimizedLoops[module]",
-        "if trace or virtualEnvironments then EMPTY else optimizedCalls[module]",
-        "if trace or virtualEnvironments or staticImports then EMPTY else optimizedImports[module] or EMPTY",
-    ):
-        source = replace_once(source, selection, "EMPTY")
+    source = replace_once(source, "prepare(module, trace, staticImports)\n\tlocal threadEnvironments",
+                          "prepare(module, true, staticImports)\n\tlocal threadEnvironments")
     for forwarding in (
         "if c == 0 and not debugging and open == nil then",
         "if not debugging and open == nil then",
