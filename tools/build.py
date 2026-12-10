@@ -1,6 +1,7 @@
 """Build and verify the minified standalone Luauau distribution with Darklua."""
 
 import argparse
+import os
 import pathlib
 import re
 import shutil
@@ -22,7 +23,9 @@ def executable(command):
     return str(pathlib.Path(path).resolve())
 
 
-def build(darklua, compiler, luau, check):
+def build(darklua, compiler, luau, check, debug):
+    artifact = ROOT / ".luauau-debug" / DIST.name if debug else DIST
+    artifact_path = artifact.relative_to(ROOT).as_posix()
     generator = ROOT / "tools" / "generate_numeric_kernels.py"
     subprocess.run([sys.executable, str(generator), "--check"], check=True)
     darklua, compiler, luau = map(executable, (darklua, compiler, luau))
@@ -36,11 +39,14 @@ def build(darklua, compiler, luau, check):
         subprocess.run(
             [darklua, "process", "--config", ".darklua.json", "Luauau.luau", str(module)],
             cwd=ROOT,
+            env={**os.environ, "LUAUAU_DEBUG": "true" if debug else "false"},
             check=True,
         )
         bundled = module.read_text(encoding="utf-8")
         if re.search(r"\brequire\s*(?:[(\"'{]|\[\[)", bundled):
             raise SystemExit("Darklua left a require call in the standalone artifact")
+        if not debug and re.search(r"\bassert\s*\(", bundled):
+            raise SystemExit("Darklua left an assert call in the release artifact")
         # Dense output strips comments, including the compiler directive.
         output = (HEADER + bundled.rstrip() + "\n").encode("utf-8")
         module.write_bytes(output)
@@ -49,19 +55,21 @@ def build(darklua, compiler, luau, check):
         # Use the full API smoke test where relative imports cannot reach the checkout.
         consumer = isolated / "consumer.luau"
         shutil.copyfile(ROOT / "tests" / "api.luau", consumer)
-        subprocess.run([luau, str(consumer), "-a", "./Luauau"], cwd=isolated, check=True)
+        mode = "debug" if debug else "release"
+        subprocess.run([luau, str(consumer), "-a", "./Luauau", mode], cwd=isolated, check=True)
 
         if check:
-            if not DIST.is_file() or DIST.read_bytes() != output:
-                raise SystemExit("dist/Luauau.luau is stale. Run python tools/build.py to regenerate it")
+            if not artifact.is_file() or artifact.read_bytes() != output:
+                command = "python tools/build.py --debug" if debug else "python tools/build.py"
+                raise SystemExit(f"{artifact_path} is stale. Run {command} to regenerate it")
         else:
-            DIST.parent.mkdir(exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix=".luauau-", dir=DIST.parent) as staging:
-                staged_module = pathlib.Path(staging) / DIST.name
+            artifact.parent.mkdir(exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".luauau-", dir=artifact.parent) as staging:
+                staged_module = pathlib.Path(staging) / artifact.name
                 staged_module.write_bytes(output)
-                staged_module.replace(DIST)
+                staged_module.replace(artifact)
 
-    print("Verified dist/Luauau.luau as a standalone module")
+    print(f"Verified {artifact_path} as a standalone {mode} module")
 
 
 def main():
@@ -69,9 +77,10 @@ def main():
     parser.add_argument("--darklua", default="darklua")
     parser.add_argument("--compiler", default="luau-compile")
     parser.add_argument("--luau", default="luau")
-    parser.add_argument("--check", action="store_true", help="verify the checked-in bundle is reproducible")
+    parser.add_argument("--debug", action="store_true", help="build a separate bundle with settings assertions")
+    parser.add_argument("--check", action="store_true", help="verify the selected bundle is reproducible")
     args = parser.parse_args()
-    build(args.darklua, args.compiler, args.luau, args.check)
+    build(args.darklua, args.compiler, args.luau, args.check, args.debug)
 
 
 if __name__ == "__main__":

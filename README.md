@@ -33,4 +33,4 @@ Put Python 3.10+, `darklua` 0.19.0, `luau`, and `luau-compile` on `PATH`. [Darkl
 python tools/build.py
 ```
 
-The build produces `dist/Luauau.luau` as a minified standalone file. [Development notes](docs/DEVELOPMENT.md) · [Benchmarks](docs/BENCHMARKS.md)
+The build produces the minified release at `dist/Luauau.luau`. Add `--debug` to build with settings assertions. [Development notes](docs/DEVELOPMENT.md) · [Benchmarks](docs/BENCHMARKS.md)

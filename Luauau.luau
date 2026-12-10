@@ -30,30 +30,44 @@ local function newsettings()
 	}
 end
 
-local function validatesettings(options)
-	assert(type(options) == "table", "expected a settings table")
+local function checkSettings(options)
+	if type(options) ~= "table" then return false, "expected a settings table" end
 	for _, key in { "extensions", "callHooks", "staticEnvironment" } do
-		assert(options[key] == nil or type(options[key]) == "table", "invalid setting " .. key)
+		local value = options[key]
+		if value ~= nil and type(value) ~= "table" then return false, "invalid setting " .. key end
 	end
 	for _, key in { "vectorCtor", "decodeOp", "namecallHandler" } do
-		assert(options[key] == nil or type(options[key]) == "function", "invalid setting " .. key)
+		local value = options[key]
+		if value ~= nil and type(value) ~= "function" then return false, "invalid setting " .. key end
 	end
 	for _, key in { "errorHandling", "generalizedIteration", "reuseClosures", "useNativeNamecall", "useImportConstants" } do
-		assert(options[key] == nil or type(options[key]) == "boolean", "invalid setting " .. key)
+		local value = options[key]
+		if value ~= nil and type(value) ~= "boolean" then return false, "invalid setting " .. key end
 	end
-	if options.bytecodeVersion ~= nil then
-		assert(type(options.bytecodeVersion) == "number", "invalid setting bytecodeVersion")
+	local version = options.bytecodeVersion
+	if version ~= nil and type(version) ~= "number" then
+		return false, "invalid setting bytecodeVersion"
 	end
-	if options.vectorSize ~= nil then
-		assert(options.vectorSize == 3 or options.vectorSize == 4, "vectorSize must be 3 or 4")
+	local vectorSize = options.vectorSize
+	if vectorSize ~= nil and vectorSize ~= 3 and vectorSize ~= 4 then
+		return false, "vectorSize must be 3 or 4"
 	end
-	if options.callHooks ~= nil then
+	local hooks = options.callHooks
+	if hooks ~= nil then
 		for _, key in { "stepHook", "interruptHook", "panicHook" } do
-			local hook = options.callHooks[key]
-			assert(hook == nil or type(hook) == "function", "invalid hook " .. key)
+			local hook = hooks[key]
+			if hook ~= nil and type(hook) ~= "function" then return false, "invalid hook " .. key end
 		end
 	end
-	assert(not options.useNativeNamecall or options.namecallHandler, "namecallHandler is required")
+	if options.useNativeNamecall and options.namecallHandler == nil then
+		return false, "namecallHandler is required"
+	end
+	return true
+end
+
+local function validatesettings(options)
+	local ok, message = checkSettings(options)
+	if not ok then error(message) end
 end
 
 local EMPTY = table.freeze({})
@@ -83,22 +97,22 @@ local function guestGetfenv(target: any)
 		return if frame then frame.env else hostGetfenv(target)
 	end
 	target = if target == nil then 1 else target
-	assert(type(target) == "number" and target >= 0 and target % 1 == 0, "invalid stack level")
+	if type(target) ~= "number" or target < 0 or target % 1 ~= 0 then error("invalid stack level") end
 	local frame = resolveFrame(if target == 0 then 1 else target)
-	assert(frame, "invalid stack level")
+	if not frame then error("invalid stack level") end
 	return if target == 0 then frame.threadEnvironment() else frame.env
 end
 
 local function guestSetfenv(target, env)
-	assert(type(env) == "table", "environment must be a table")
+	if type(env) ~= "table" then error("environment must be a table") end
 	local frame, fn
 	if type(target) == "function" then
 		frame, fn = frames[target], target
 		if not frame then return hostSetfenv(target, env) end
 	else
-		assert(type(target) == "number" and target >= 0 and target % 1 == 0, "invalid stack level")
+		if type(target) ~= "number" or target < 0 or target % 1 ~= 0 then error("invalid stack level") end
 		frame, fn = resolveFrame(if target == 0 then 1 else target)
-		assert(frame, "invalid stack level")
+		if not frame then error("invalid stack level") end
 		if target == 0 then
 			frame.threadEnvironment(env)
 			return
@@ -217,8 +231,8 @@ end
 local function deserialize(bytecode, options)
 	if options == nil then
 		options = EMPTY
-	else
-		validatesettings(options)
+	elseif _G.LUAUAU_DEBUG ~= false then
+		assert(checkSettings(options))
 	end
 	local module = Loader.load(bytecode, options)
 	preparedModules[module] = {prepare(module)}
@@ -344,19 +358,25 @@ end
 
 local function load(module, environment, options)
 	local prepared = preparedModules[module]
-	assert(prepared, "expected a module returned by deserialize")
+	if not prepared then error("expected a module returned by deserialize") end
 	if options == nil then
 		options = EMPTY
-	else
-		validatesettings(options)
+	elseif _G.LUAUAU_DEBUG ~= false then
+		assert(checkSettings(options))
+	elseif type(options) ~= "table" then
+		error("expected a settings table")
 	end
-	assert(options.bytecodeVersion == nil or options.bytecodeVersion == module.version, "bytecode version does not match settings")
+	local version = options.bytecodeVersion
+	if version ~= nil and version ~= module.version then
+		error("bytecode version does not match settings")
+	end
 	local env = environment
 	if env == nil then
 		env = setmetatable({}, {__index = hostGetfenv(0)})
 		env._G = env
+	elseif type(env) ~= "table" then
+		error("expected an environment table")
 	end
-	assert(type(env) == "table", "expected an environment table")
 	local extensions = options.extensions or EMPTY
 	local hooks = options.callHooks or EMPTY
 	local stepHook, interruptHook, panicHook = hooks.stepHook, hooks.interruptHook, hooks.panicHook
@@ -374,7 +394,11 @@ local function load(module, environment, options)
 		end
 		return threadEnvironments[thread] or env
 	end
-	local nativeNamecall = if options.useNativeNamecall then options.namecallHandler else nil
+	local nativeNamecall
+	if options.useNativeNamecall then
+		nativeNamecall = options.namecallHandler
+		if type(nativeNamecall) ~= "function" then error("namecallHandler is required") end
+	end
 	local generalized = options.generalizedIteration ~= false
 	local reuseClosures = options.reuseClosures ~= false
 	local importCache = if staticImports then {} else nil
@@ -1163,13 +1187,13 @@ end
 
 local function getcoverage(input, protoid, callback)
 	local module = if preparedModules[input] then input else loadedRuns[input]
-	assert(module, "expected a module returned by deserialize or a chunk returned by load")
-	assert(type(callback) == "function", "expected a coverage callback")
+	if not module then error("expected a module returned by deserialize or a chunk returned by load") end
+	if type(callback) ~= "function" then error("expected a coverage callback") end
 	local root = if protoid == nil then module.main else module.protos[protoid]
-	assert(root ~= nil, "invalid prototype")
+	if root == nil then error("invalid prototype") end
 	local maxLine = -1
 	local function maxCoverageLine(proto)
-		assert(proto.lines, "prototype has no line information")
+		if not proto.lines then error("prototype has no line information") end
 		for _, line in proto.lines do maxLine = math.max(maxLine, line) end
 		for _, child in proto.children do maxCoverageLine(child) end
 	end

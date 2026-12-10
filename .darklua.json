@@ -4,6 +4,13 @@
   },
   "generator": "dense",
   "rules": [
+    {
+      "rule": "inject_global_value",
+      "identifier": "LUAUAU_DEBUG",
+      "env_json": "LUAUAU_DEBUG",
+      "default_value": false
+    },
+    "remove_unused_if_branch",
     "remove_types",
     "rename_variables"
   ]

@@ -66,6 +66,8 @@ python tools/run.py bench --engines native bundle candidate --candidate .luauau-
 
 The build bundles and minifies the runtime and tests it from an isolated consumer. Run `python tools/build.py --check` to verify that the checked-in bundle is reproducible. After editing the numeric kernel generator, run `python tools/generate_numeric_kernels.py` before rebuilding.
 
+Run `python tools/build.py --debug` to build `.luauau-debug/Luauau.luau` with automatic settings assertions. Release builds skip the automatic settings scan. Both builds validate bytecode and expose `VM.validatesettings(settings)` for explicit settings checks.
+
 Host stack traces from the bundle point into the minified file. Use the root `Luauau.luau` entry point to debug against the source modules.
 
 `python tools/release.py` also runs the differential suites and benchmarks the bundle against the pinned Luauau baseline, modular source, Fiu, tuned Fiu, and host Luau. For historical bytecode coverage, pass `--historical-compilers path/to/releases` with compiler directories named `590`, `600`, `610`, `640`, `720`, `730`, `736`, and `745`.

@@ -1,4 +1,5 @@
-local VM = require((...) or "../Luauau")
+local modulePath, buildMode = ...
+local VM = require(modulePath or "../Luauau")
 
 -- Version 3, one prototype with COVERAGE and RETURN on lines 9 and 10.
 local bytes = string.char(3, 0, 1, 1, 0, 0, 0, 2)
@@ -6,6 +7,14 @@ local bytes = string.char(3, 0, 1, 1, 0, 0, 0, 2)
 	.. string.char(0, 0, 0, 0, 1, 1, 0, 1)
 	.. string.pack("<i4", 9)
 	.. string.char(0, 0)
+local badSettings = {reuseClosures = 1}
+local valid, settingsError = pcall(VM.validatesettings, badSettings)
+assert(not valid and string.find(settingsError, "invalid setting reuseClosures", 1, true))
+if buildMode then
+	local release = buildMode == "release"
+	assert(pcall(VM.deserialize, bytes, badSettings) == release)
+	assert(pcall(VM.load, VM.deserialize(bytes), {}, badSettings) == release)
+end
 for _, input in {bytes, buffer.fromstring(bytes)} do
 	for _, load in {VM.load, VM.luau_load, VM.lua_load} do
 		local ok, message = pcall(load, input)
