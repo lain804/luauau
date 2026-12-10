@@ -1,1 +1,2 @@
-dist/Luauau.luau text eol=lf
+# Darklua can leave spaces at line wraps in generated dense output.
+dist/Luauau.luau text eol=lf whitespace=-blank-at-eol
