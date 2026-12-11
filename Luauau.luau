@@ -158,20 +158,46 @@ local function discardedBeforeRead(code, pc, register)
 	return false
 end
 
-local function fuseImports(proto)
+local function fuseInstructions(proto)
 	local code = proto.code
 	local fused
 	for pc, ins in code do
 		local cursor = pc
-		if ins[1] ~= 12 then
-			if ins[1] ~= 0 then continue end
-			local op = proto.opcodes[pc]
-			if op ~= 60 and op ~= 73 and op ~= 74 and op ~= 75 then continue end
+		local op = ins[1]
+		if op == 13 then
+			local sum, store = code[pc + 1], code[pc + 2]
+			if sum and store and sum[1] == 33 and sum[3] == ins[2]
+				and store[1] == 14 and store[2] == sum[2] and store[3] == ins[3] and store[4] == ins[4] then
+				if not fused then fused = clone(code) end
+				fused[pc] = table.freeze({-3, ins[2], ins[3], ins[4], sum[2], sum[4]})
+			end
+			continue
+		elseif op == 43 then
+			local test = code[pc + 1]
+			if test and test[1] == 77 and test[2] == ins[2] then
+				if not fused then fused = clone(code) end
+				fused[pc] = table.freeze({-4, ins[2], ins[3], test[4], ins[5], test[6], test[5]})
+			end
+			continue
+		elseif op == 12 then
+			local move, call = code[pc + 1], code[pc + 2]
+			if move and move[1] == 6 and move[2] == ins[2] + 1
+				and call and call[1] == 21 and call[2] == ins[2] and call[3] == 2 and call[4] == 2 then
+				if not fused then fused = clone(code) end
+				fused[pc] = table.freeze({-5, ins[2], move[3], nil, ins[5], nil, ins[7], ins[8]})
+				continue
+			end
+		elseif op == 0 then
+			local original = proto.opcodes[pc]
+			if original ~= 60 and original ~= 73 and original ~= 74 and original ~= 75 then continue end
 			cursor += 1
 			while cursor <= pc + 3 and code[cursor][1] == 6 do
 				cursor += 1
 			end
+		else
+			continue
 		end
+		-- Keep the original rows at alternate entries to fused sequences.
 		local import, call = code[cursor], code[cursor + 1]
 		if import and import[1] == 12 and call and call[1] == 21 and call[2] == import[2]
 			and call[3] >= 1 and call[3] <= 4 and (call[4] == 1 or call[4] == 2) then
@@ -217,15 +243,15 @@ local function prepare(module)
 	end
 	local loops = {}
 	local calls = if virtualEnvironments then EMPTY else {}
-	local imports = if virtualEnvironments then EMPTY else {}
+	local instructions = if virtualEnvironments then EMPTY else {}
 	for _, proto in module.protos do
 		loops[proto] = NumericLoops.analyze(proto)
 		if not virtualEnvironments then
 			calls[proto] = CallKernels.analyze(proto) or FunctionPlans.analyze(proto)
-			imports[proto] = fuseImports(proto)
+			instructions[proto] = fuseInstructions(proto)
 		end
 	end
-	return loops, calls, imports, virtualEnvironments
+	return loops, calls, instructions, virtualEnvironments
 end
 
 local function deserialize(bytecode, options)
@@ -397,7 +423,7 @@ local function load(module, environment, options)
 	local staticImports = if options.useImportConstants then options.staticEnvironment or EMPTY else nil
 	local loopPlans = if trace then EMPTY else prepared[1]
 	local callPlans = if trace then EMPTY else prepared[2]
-	local importPlans = if trace or staticImports then EMPTY else prepared[3]
+	local instructionPlans = if trace or staticImports then EMPTY else prepared[3]
 	local virtualEnvironments = prepared[4]
 	local threadEnvironments = if virtualEnvironments then setmetatable({}, {__mode = "k"}) else nil
 	local function threadEnvironment(replacement)
@@ -418,6 +444,7 @@ local function load(module, environment, options)
 	local tableShapes, closureCache = {}, {}
 	local alive = true
 	local lineState
+	local registerPool
 	local wrap
 
 	local function returnIfAlive(...)
@@ -431,8 +458,8 @@ local function load(module, environment, options)
 	end
 
 	local function execute(proto, upvalues, registers, passed, debugging, frame, iteration, ...)
-		local code, loops = importPlans[proto] or proto.code, loopPlans[proto]
-		local pc, top = 1, proto.maxstacksize
+		local code, loops = instructionPlans[proto] or proto.code, loopPlans[proto]
+		local pc, top = if not debugging and proto.isvararg then 2 else 1, proto.maxstacksize
 		local open
 		if iteration then
 			code, pc, top, open = iteration[1], iteration[2], iteration[3], iteration[4]
@@ -523,6 +550,31 @@ local function load(module, environment, options)
 								end
 							end
 							pc = ins[6]
+						elseif op == -3 then -- GETTABLE; ADD; SETTABLE
+							local object, key, result, right = ins[3], ins[4], ins[5], ins[6]
+							registers[a] = registers[object][registers[key]]
+							if not alive then break end
+							registers[result] = registers[a] + registers[right]
+							if not alive then break end
+							registers[object][registers[key]] = registers[result]
+							pc += 2
+						elseif op == -4 then -- MODK; JUMPXEQK
+							local value = registers[ins[3]] % ins[5]
+							registers[a] = value
+							if not alive then break end
+							if (value == ins[7]) ~= ins[4] then pc = ins[6] else pc += 1 end
+						elseif op == -5 then -- GETIMPORT; MOVE; CALL
+							local key, member, field = ins[5], ins[7], ins[8]
+							local f = extensions[key]
+							if f == nil then f = env[key] end
+							if member ~= nil then f = f[member] end
+							if field ~= nil then f = f[field] end
+							registers[a] = f
+							if not alive then break end
+							local argument = registers[ins[3]]
+							registers[a + 1] = argument
+							registers[a] = f(argument)
+							pc += 2
 						elseif op == -1 then -- Protected iterator continuation
 							iteration[3], iteration[4], iteration[5] = top, open, pc - 1
 							return ITERATION_BOUNDARY
@@ -1112,6 +1164,46 @@ local function load(module, environment, options)
 				return
 			end
 			return wrapped
+		elseif plan and plan[1] == "bounded-vararg-frame" then
+			if not registerPool then registerPool = {} end
+			local pool = registerPool
+			-- A suspended or failing call owns its frame until it returns successfully.
+			local function recycle(registers, ...)
+				if alive and not pool[stackSize] then
+					table.clear(registers)
+					pool[stackSize] = registers
+				end
+				return ...
+			end
+			if params == 1 then
+				return function(a, ...)
+					local registers = pool[stackSize] or create(stackSize)
+					pool[stackSize] = nil
+					registers[1] = a
+					return recycle(registers, execute(proto, upvalues, registers, nil, nil, nil, nil, ...))
+				end
+			elseif params == 2 then
+				return function(a, b, ...)
+					local registers = pool[stackSize] or create(stackSize)
+					pool[stackSize] = nil
+					registers[1], registers[2] = a, b
+					return recycle(registers, execute(proto, upvalues, registers, nil, nil, nil, nil, ...))
+				end
+			elseif params == 3 then
+				return function(a, b, c, ...)
+					local registers = pool[stackSize] or create(stackSize)
+					pool[stackSize] = nil
+					registers[1], registers[2], registers[3] = a, b, c
+					return recycle(registers, execute(proto, upvalues, registers, nil, nil, nil, nil, ...))
+				end
+			else
+				return function(a, b, c, d, ...)
+					local registers = pool[stackSize] or create(stackSize)
+					pool[stackSize] = nil
+					registers[1], registers[2], registers[3], registers[4] = a, b, c, d
+					return recycle(registers, execute(proto, upvalues, registers, nil, nil, nil, nil, ...))
+				end
+			end
 		elseif plan then
 			local operation = plan[2]
 			local function wrapped(...)
@@ -1195,6 +1287,7 @@ local function load(module, environment, options)
 	return run, function()
 		alive = false
 		if lineState then lineState[1] = false end
+		if registerPool then table.clear(registerPool) end
 	end
 end
 

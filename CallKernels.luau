@@ -237,8 +237,22 @@ local function bindForward(plan, params, upvalues, live, returnIfAlive)
 	return run
 end
 
+local boundedVarargFrame = table.freeze({"bounded-vararg-frame"})
+
 local function analyze(proto)
-	if proto.usesVarargs then return analyzeForward(proto) end
+	if proto.usesVarargs then
+		local forwarding = analyzeForward(proto)
+		if forwarding then return forwarding end
+		-- Small leaf frames can be recycled only when their register range is fixed.
+		if proto.numparams < 1 or proto.numparams > 4 or #proto.children ~= 0 or proto.maxstacksize > 32 then
+			return nil
+		end
+		for _, row in proto.code do
+			local op = row[1]
+			if (op == 21 and row[4] == 0) or (op == 63 and row[3] == 0) then return nil end
+		end
+		return boundedVarargFrame
+	end
 	return analyzeRecurrence(proto) or analyzeSingleton(proto) or analyzeExpressions(proto)
 end
 

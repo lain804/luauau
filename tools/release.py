@@ -84,18 +84,23 @@ def main():
     parser.add_argument("--samples", type=int, default=17)
     parser.add_argument("--loads", type=int, default=80)
     parser.add_argument("--historical-compilers", type=Path, help="release directories named 590, 600, etc.")
+    parser.add_argument("--verify-only", action="store_true", help="run verification without the baseline benchmark")
     args = parser.parse_args()
     runner = [sys.executable, "tools/run.py"]
     test = [*runner, "test", "--luau", args.luau]
-    run([*test, "--compiler", args.compiler])
     run([args.luau, "tests/api.luau"])
     run([args.luau, "tests/opcodes.luau"])
-    run([sys.executable, "tools/build.py", "--darklua", args.darklua,
-         "--luau", args.luau, "--compiler", args.compiler])
-    run([*test, "--compiler", args.compiler, "--engines", "native", "bundle"])
-    run([*test, "--compiler", args.compiler, "--engines", "native", "luauau", "bundle", "-O", "2", "-g", "0"])
-    run([args.luau, "tests/api.luau", "-a", "../dist/Luauau", "release"])
-    run([args.luau, "tests/opcodes.luau", "-a", "../dist/Luauau", "release"])
+    build = [sys.executable, "tools/build.py", "--darklua", args.darklua,
+             "--luau", args.luau, "--compiler", args.compiler]
+    run(build)
+    run([*build, "--debug"])
+    suites = [*test, "--engines", "native", "luauau", "bundle", "candidate",
+              "--candidate", ".luauau-debug/Luauau.luau"]
+    run([*suites, "--compiler", args.compiler, "-g", "2", "--opcode-coverage"])
+    run([*suites, "--compiler", args.compiler, "-g", "0"])
+    for mode, module in (("release", "../dist/Luauau"), ("debug", "../.luauau-debug/Luauau")):
+        run([args.luau, "tests/api.luau", "-a", module, mode])
+        run([args.luau, "tests/opcodes.luau", "-a", module, mode])
 
     if args.historical_compilers:
         for version, (release, flags) in HISTORICAL.items():
@@ -103,13 +108,16 @@ def main():
             compiler = directory / "luau-compile"
             if not compiler.is_file():
                 compiler = compiler.with_suffix(".exe")
-            command = [*test, "--compiler", str(compiler), "--engines", "native", "luauau", "bundle", "-O", "2"]
+            command = [*suites, "--compiler", str(compiler), "-O", "2"]
             if flags:
                 command += [f"--compiler-flag=--fflags={flags}"]
             for case_filter in ("tests/semantics", "Fiu/tests/Staging") if version == 3 else (None,):
                 output = run([*command, "--filter", case_filter] if case_filter else command, capture=True)
                 if f"bytecode [{version}]" not in output:
                     raise RuntimeError(f"historical compiler failed to emit bytecode version {version}")
+
+    if args.verify_only:
+        return
 
     archive = subprocess.check_output(
         ["git", "archive", "--format=zip", BASELINE, "--", *BASELINE_FILES], cwd=ROOT

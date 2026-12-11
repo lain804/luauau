@@ -330,3 +330,65 @@ local importError = VM.load(importedModule, {lib = setmetatable({}, {
 local importedOk, importedError = pcall(importError, 4, 5)
 assert(not importedOk and importedError == marker)
 print("Import fusion, mutable lookups, yields, and alias checks passed")
+
+local seed = 0x1751ac83
+local function randomValue(modulus)
+	seed = (seed * 1664525 + 1013904223) % 4294967296
+	return math.floor(seed / 65536) % modulus
+end
+
+-- A jump can enter the middle of the update, and the read can replace its own table operand.
+local aliasedUpdate = string.char(3, 0, 1, 6, 6, 0, 0, 5)
+	.. string.pack("<I4I4I4I4I4", 25 + 5 * 256 + 65536, 13 + 2 * 2^24,
+		33 + 4 * 256 + 2^24, 14 + 4 * 256 + 2 * 2^24, 22 + 4 * 256 + 2 * 65536)
+	.. string.rep("\0", 7)
+local update = VM.load(VM.deserialize(aliasedUpdate))
+for _ = 1, 90 do
+	local key, amount, skip = randomValue(11) + 1, randomValue(101) - 50, randomValue(2) == 1
+	local outer = setmetatable({}, {__add = function(_, x) return x + 7 end})
+	local inner = setmetatable({}, {__add = function(_, x) return x * 2 end})
+	outer[key] = inner
+	local expected = if skip then amount + 7 else amount * 2
+	assert(update(outer, amount, key, nil, nil, skip) == expected)
+	assert(if skip then outer[key] == expected and inner[key] == nil else outer[key] == inner and inner[key] == expected)
+end
+
+local function closeDuringUpdate(useIndex)
+	local writes, close = 0, nil
+	local value = setmetatable({}, {__add = function()
+		close()
+		return 17
+	end, __newindex = function() writes += 1 end})
+	local outer = setmetatable({}, {__index = function()
+		if useIndex then close() end
+		return value
+	end})
+	local run
+	run, close = VM.load(VM.deserialize(aliasedUpdate))
+	assert(select("#", run(outer, 9, 1)) == 0 and writes == 0)
+end
+closeDuringUpdate(true)
+closeDuringUpdate(false)
+
+local unaryImport = string.char(3, 2, 3) .. "lib" .. string.char(4) .. "read"
+	.. string.char(1, 3, 1, 0, 0, 5)
+	.. string.pack("<I4I4I4I4I4", 12 + 256 + 2 * 65536, 0x80000400, 6 + 2 * 256,
+		21 + 256 + 2 * 65536 + 2 * 2^24, 22 + 256 + 2 * 65536)
+	.. string.char(3, 3, 1, 3, 2, 4) .. string.pack("<I4", 0x80000400)
+	.. string.rep("\0", 6)
+local unaryModule = VM.deserialize(unaryImport)
+local unaryEnv = {lib = {}}
+local invoke = VM.load(unaryModule, unaryEnv)
+for _ = 1, 90 do
+	local value, offset = randomValue(1023), randomValue(63)
+	unaryEnv.lib = {read = function(x) return x + offset end}
+	assert(invoke(value) == value + offset)
+end
+local unaryCalls, closeUnary = 0, nil
+local stopUnary
+stopUnary, closeUnary = VM.load(unaryModule, setmetatable({}, {__index = function()
+	closeUnary()
+	return {read = function() unaryCalls += 1 end}
+end}))
+assert(select("#", stopUnary(7)) == 0 and unaryCalls == 0)
+print("Randomized fused updates, alternate entries, and mutable imports passed")

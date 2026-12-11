@@ -61,6 +61,9 @@ local function newsettings()""")
     source = replace_once(source, "return returnIfAlive(fromArguments(f, registers, a, b, top))", """recordResearch("plan call/return")
 										return returnIfAlive(fromArguments(f, registers, a, b, top))""")
     source = source.replace("local registers = create(stackSize)", 'recordResearch("allocate register frame")\n\t\t\tlocal registers = create(stackSize)')
+    source = source.replace("local registers = pool[stackSize] or create(stackSize)",
+                            'recordResearch(if pool[stackSize] then "reuse register frame" else "allocate register frame")'
+                            '\n\t\t\t\t\tlocal registers = pool[stackSize] or create(stackSize)')
     source = replace_once(source, "passed = pack(...)\n				move(passed, 1, params, 1, registers)",
                           'recordResearch("pack entry arguments")\n				passed = pack(...)'
                           '\n				move(passed, 1, params, 1, registers)')
