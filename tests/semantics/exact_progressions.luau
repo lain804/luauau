@@ -76,4 +76,51 @@ local function identity(first, limit, seed)
 end
 assert(identity(1, 200, initial) == reduced + 9)
 
+local function lanes(first, limit, step, a, b, c)
+	for i = first, limit, step do
+		a += i
+		b -= i
+		c += i
+	end
+	return a, b, c
+end
+
+local starts = {-0.0, 0.125, 3 / 7, 2^53, math.huge, 0 / 0}
+for _ = 1, 180 do
+	local step = (random() % 5 + 1) * (if random() % 2 == 0 then -1 else 1)
+	local first = random() % 110 - 55
+	local limit = first + (random() % 90 - 3) * step
+	if random() % 3 == 0 then step /= 4 end
+	local a, b, c = starts[random() % #starts + 1], starts[random() % #starts + 1], starts[random() % #starts + 1]
+	local x, y, z = lanes(first, limit, step, a, b, c)
+	local i = first
+	while (step > 0 and i <= limit) or (step < 0 and i >= limit) do
+		a, b, c = a + i, b - i, c + i
+		i += step
+	end
+	assert(same(a, x) and same(b, y) and same(c, z))
+end
+
+local order = {}
+local function observed(tag)
+	local function observe(self, i)
+		order[#order + 1] = tag .. i
+		return self
+	end
+	return setmetatable({}, {__add = observe, __sub = observe})
+end
+lanes(1, 2, 1, observed("a"), observed("b"), observed("c"))
+assert(table.concat(order, ",") == "a1,b1,c1,a2,b2,c2")
+
+local function dependent(limit, a, b)
+	for i = 1, limit do
+		a += i
+		b = a - i
+		a -= i
+	end
+	return a, b
+end
+local left, right = dependent(97, 0.125, -17)
+assert(left == 0.125 and right == 0.125)
+
 return reduce(37, -1127, -7, -6.75)

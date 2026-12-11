@@ -367,103 +367,112 @@ return nil end local h,i,j={},{},{}local k=f+2 for l=1,#g,5 do local m,n,o,p,q=g
 1],r[t]local x=r[t%4+1]if(v~=33 and v~=34)or u[3]~=x or u[4]~=k or i[w]then
 return nil end i[w]=true s=s*2+v-33 end j[r[5] ]=true r[6]=b.rotations[s+1]h[#h+
 1]=r k=p[2]end for l in j do if i[l]then return nil end end return h end local 
+function independentSums(f,g)local h=f+2 local i={}for j,k in g do local l,m=k[1
+],k[2]if(l~=33 and l~=34)or k[3]~=m or k[4]~=h or i[m]then return nil end i[m]=l
+end return function(j)local k,l,m=j[f],j[f+1],j[h]if not numericBounds(k,l,m)
+then return false end for n in i do if type(j[n])~='number'then return false end
+end local n=(k-m)/l local o for p,q in i do local r=j[p]local s,t if n>=31 then
+s,t=exactLinearSum(k,l,m,r,1,if q==33 then 1 else-1,0,n)end if t~=nil then r,o=s
+,t elseif q==33 then for u=m,k,l do r+=u o=u end else for u=m,k,l do r-=u o=u
+end end j[p]=r end if o~=nil then j[h]=o+l end return true end end local 
 function analyzeRegion(f,g,h,i)local j={[i]=true,[i+1]=true,[i+2]=true}local k,l
 ={},{}local function input(m)if not j[m]then j[m]=true l[#l+1]=m end end for m=g
 +1,h-2 do local n=f[m]local o,p,q,r=n[1],n[2],n[3],n[4]if o>=33 and o<=36 then
 input(q)input(r)elseif o>=39 and o<=42 and type(n[5])=='number'then input(q)r=n[
 5]elseif o==6 then input(q)else return nil end if not outsideControl(p,i)then
-return nil end j[p]=true k[#k+1]={o,p,q,r}end if#k>=4 and(k[1][1]==33 or k[1][1]
-==34)then local m=bindRotations(i,k)if m then return rotationRegion(i,m,l)end
-local n=bindNumericBlocks(k)if n then return blockRegion(i,n,l)end end fuseBody(
-k)return numericRegion(i,k,l)end local f,g,h=95,96,97 local i={[27]=function(i,j
-)return i==j end,[28]=function(i,j)return i<=j end,[29]=function(i,j)return i<j
-end,[30]=function(i,j)return i~=j end,[31]=function(i,j)return not(i<=j)end,[32]
-=function(i,j)return not(i<j)end}local function bindModuloTest(j,k,l,m)if not k
-then return nil end local n,o,p,q,r,s,t,u=unpack(j)local v,w,x,y,z=unpack(k)if(v
-==f or v==g)and x==t and w~=t then local A,B=l[z],l[m+2]local C=v==f return
-function(D)local E=D[p]*q D[o]=E local F=E+s D[r]=F local G=F%u D[t],D[w]=G,y
-local H=if C then G<y else y<G return if H then B else A end end local A=i[v]if
-not A or(w~=t and x~=t)then return nil end local B,C=l[y],l[m+1]local D=w==t
-local E=if D then x else w return function(F)local G=F[p]*q F[o]=G local H=G+s F
-[r]=H local I=H%u F[t]=I local J=F[E]local K=if D then A(I,J)else A(J,I)return
-if K then B else C end end local function bindReduction(j,k,l)local m,n=j[k],j[k
-+1]if not n then return nil end local o,p,q,r=unpack(m)local s,t,u,v=unpack(n)if
-(o~=33 and o~=34 and o~=43)or(s~=33 and s~=34)or v~=p then return nil end local
-w=j[k+2]local x,y,z if w and w[1]==6 then x,y=w[2],w[3]z=l[k+3]else z=l[k+2]end
-return function(A)local B if o==33 then B=A[q]+A[r]elseif o==34 then B=A[q]-A[r]
-else B=A[q]%r end A[p]=B local C=A[u]A[t]=if s==33 then C+B else C-B if x then A
-[x]=A[y]end return z end end local function bindBranchBody(j)local k,l=table.
-create(#j),table.create(#j+1)l[#j+1]=#j+1 for m=#j,1,-1 do local n=j[m]l[m]=if n
-[1]==23 then l[n[4] ]else m end for m,n in j do local o,p,q,r,s,t,u,v=unpack(n)
-local w=l[m+1]if o==23 or(o>=27 and o<=32)or o==77 then r=l[r]end local x=if o==
-h then bindModuloTest(n,j[m+3],l,m+3)elseif o==33 or o==34 or o==43 then
-bindReduction(j,m,l)else nil if x then k[m]=x elseif o==f then local y,z=l[s],l[
-m+2]k[m]=function(A)A[p]=r return if not(A[q]<r)then y else z end elseif o==g
-then local y,z=l[s],l[m+2]k[m]=function(A)A[p]=r return if not(r<A[q])then y
-else z end elseif o==h then local y=l[m+3]k[m]=function(z)local A=z[q]*r z[p]=A
-local B=A+t z[s]=B z[u]=B%v return y end elseif o==23 then k[m]=function()return
-r end elseif o==27 then k[m]=function(y)return if y[p]==y[q]then r else w end
-elseif o==28 then k[m]=function(y)return if y[p]<=y[q]then r else w end elseif o
-==29 then k[m]=function(y)return if y[p]<y[q]then r else w end elseif o==30 then
-k[m]=function(y)return if y[p]~=y[q]then r else w end elseif o==31 then k[m]=
-function(y)return if not(y[p]<=y[q])then r else w end elseif o==32 then k[m]=
-function(y)return if not(y[p]<y[q])then r else w end elseif o==77 then k[m]=
-function(y)return if(y[p]==q)~=s then r else w end elseif o==5 then k[m]=
-function(y)y[p]=r return w end elseif o==6 then k[m]=function(y)y[p]=y[q]return
-w end elseif o==33 then k[m]=function(y)y[p]=y[q]+y[r]return w end elseif o==34
-then k[m]=function(y)y[p]=y[q]-y[r]return w end elseif o==35 then k[m]=function(
-y)y[p]=y[q]*y[r]return w end elseif o==36 then k[m]=function(y)y[p]=y[q]/y[r]
-return w end elseif o==37 then k[m]=function(y)y[p]=y[q]%y[r]return w end elseif
-o==39 then k[m]=function(y)y[p]=y[q]+r return w end elseif o==40 then k[m]=
-function(y)y[p]=y[q]-r return w end elseif o==41 then k[m]=function(y)y[p]=y[q]*
-r return w end elseif o==42 then k[m]=function(y)y[p]=y[q]/r return w end else k
-[m]=function(y)y[p]=y[q]%r return w end end end return k,l[1]end local function 
-branchedRegion(j,k,l)local m=j+2 local n,o=bindBranchBody(k)local p=#k return
-function(q)local r,s,t=q[j],q[j+1],q[m]if not numericBounds(r,s,t)then return
-false end for u in l do if outsideControl(u,j)and type(q[u])~='number'then
-return false end end local u for v=t,r,s do q[m]=v local w=o while w<=p do w=n[w
-](q)end u=v end if u~=nil then q[m]=u+s end return true end end local function 
-fuseBranchBody(j)for k=1,#j do local l,m,n=j[k],j[k+1],j[k+2]if l[1]==5 and m
-and m[1]==32 then if l[2]==m[3]then l[1],l[3],l[5]=f,m[2],m[4]elseif l[2]==m[2]
-then l[1],l[3],l[5]=g,m[3],m[4]end elseif l[1]==41 and m and n and m[1]==39 and
-n[1]==43 and l[2]==m[3]and m[2]==n[3]then l[1],l[5],l[6]=h,m[2],m[4]l[7],l[8]=n[
-2],n[4]end end end local function analyzeBranchedRegion(j,k,l,m)local n=l-k-2 if
-n>62 then return nil end local o,p=table.create(n),table.create(n+1)p[n+1]={}
-local q for r=n,1,-1 do local s=j[k+r]local t,u,v,w,x,y=s[1],s[2],s[3],s[4],s[5]
-,s[6]if t==23 or(t>=27 and t<=32)or(t==77 and type(x)=='number')then y-=k if y<=
-r or y>n+1 then return nil end q=true if t==23 then p[r]=p[y]else local z=table.
-clone(p[r+1])for A in p[y]do z[A]=true end z[u]=true if t~=77 then z[v]=true end
-p[r]=z end o[r]={t,u,if t==77 then x else v,y,w}elseif t==5 or t==6 or(t>=33 and
-t<=37)or(t>=39 and t<=43)then if not outsideControl(u,m)then return nil end
-local z=table.clone(p[r+1])z[u]=nil if t==5 or t>=39 then if type(x)~='number'
-then return nil end w=x end if t~=5 then z[v]=true end if t>=33 and t<=37 then z
-[w]=true end p[r]=z o[r]={t,u,v,w}else return nil end end if not q then return
-nil end fuseBranchBody(o)return branchedRegion(m,o,p[1])end local function 
-analyzeLoop(j,k,l)local m,n=l[2],l[6]local o=n-k-2 if o<1 then return nil end
-local p=j[n-1]if p[1]~=57 or p[2]~=m or p[6]~=k+1 then return nil end if o<=3
-then local q=analyzeAccumulator(j,k,n,m,o)if q then return q end end if o==4
-then local q=analyzeRecurrence(j,k,m)if q then return q end end return
-analyzeRegion(j,k,n,m)or analyzeBranchedRegion(j,k,n,m)end local function 
-analyze(j)local k local l=j.code for m,n in ipairs(l)do if n[1]==56 then local o
-=analyzeLoop(l,m,n)if o then k=k or{}k[m+1]=o end end end return k end return
-table.freeze({analyze=analyze})end function a.c()local b=a.cache.c if not b then
-b={c=__modImpl()}a.cache.c=b end return b.c end end do local function __modImpl(
-)local function analyzeRecurrence(b)local c=b.code if b.numparams~=2 or b.
-usesVarargs or#c~=8 then return nil end local d,e,f,g,h,i,j,k=table.unpack(c)
-local l=d[5]if d[1]~=77 or d[2]~=1 or d[4]~=true or d[6]~=3 or type(l)~='number'
-or l%1~=0 or math.abs(l)>1048576 or e[1]~=22 or e[2]~=2 or e[3]~=2 or f[1]~=9 or
-f[2]<3 or(g[1]~=39 and g[1]~=40)or g[2]~=f[2]+1 or g[3]~=1 or h[1]~=41 or h[2]~=
-f[2]+2 or h[3]~=2 or i[1]~=21 or i[2]~=f[2]or i[3]~=3 or i[4]~=2 or j[1]~=33 or
-j[3]~=1 or j[4]~=i[2]or k[1]~=22 or k[2]~=j[2]or k[3]~=2 then return nil end
-local m=if g[1]==39 then g[5]else-g[5]if m==0 or m%1~=0 or math.abs(m)>1048576
-then return nil end return{'recurrence',f[3],l,m,h[5]}end local e={function(b)
-return b end,function(b,c)return c end,function(b,c,d)return d end,function(c,d,
-e,f)return f end}local f={[33]=function(f,g)return f+g end,[34]=function(f,g)
-return f-g end,[35]=function(f,g)return f*g end,[36]=function(f,g)return f/g end
-,[37]=function(f,g)return f%g end,[38]=function(f,g)return f^g end,[81]=function
-(f,g)return f//g end}local function binary(g,h,i)if g==e[1]and h==e[2]then
-return i elseif g==e[2]and h==e[3]then return function(j,k,l)return i(k,l)end
-end return function(j,k,l,m)return i(g(j,k,l,m),h(j,k,l,m))end end local 
+return nil end j[p]=true k[#k+1]={o,p,q,r}end if#k>=2 and k[1][4]==i+2 and k[1][
+2]==k[1][3]then local m=independentSums(i,k)if m then return m end end if#k>=4
+and(k[1][1]==33 or k[1][1]==34)then local m=bindRotations(i,k)if m then return
+rotationRegion(i,m,l)end local n=bindNumericBlocks(k)if n then return
+blockRegion(i,n,l)end end fuseBody(k)return numericRegion(i,k,l)end local f,g,h=
+95,96,97 local i={[27]=function(i,j)return i==j end,[28]=function(i,j)return i<=
+j end,[29]=function(i,j)return i<j end,[30]=function(i,j)return i~=j end,[31]=
+function(i,j)return not(i<=j)end,[32]=function(i,j)return not(i<j)end}local 
+function bindModuloTest(j,k,l,m)if not k then return nil end local n,o,p,q,r,s,t
+,u=unpack(j)local v,w,x,y,z=unpack(k)if(v==f or v==g)and x==t and w~=t then
+local A,B=l[z],l[m+2]local C=v==f return function(D)local E=D[p]*q D[o]=E local
+F=E+s D[r]=F local G=F%u D[t],D[w]=G,y local H=if C then G<y else y<G return if
+H then B else A end end local A=i[v]if not A or(w~=t and x~=t)then return nil
+end local B,C=l[y],l[m+1]local D=w==t local E=if D then x else w return function
+(F)local G=F[p]*q F[o]=G local H=G+s F[r]=H local I=H%u F[t]=I local J=F[E]local
+K=if D then A(I,J)else A(J,I)return if K then B else C end end local function 
+bindReduction(j,k,l)local m,n=j[k],j[k+1]if not n then return nil end local o,p,
+q,r=unpack(m)local s,t,u,v=unpack(n)if(o~=33 and o~=34 and o~=43)or(s~=33 and s
+~=34)or v~=p then return nil end local w=j[k+2]local x,y,z if w and w[1]==6 then
+x,y=w[2],w[3]z=l[k+3]else z=l[k+2]end return function(A)local B if o==33 then B=
+A[q]+A[r]elseif o==34 then B=A[q]-A[r]else B=A[q]%r end A[p]=B local C=A[u]A[t]=
+if s==33 then C+B else C-B if x then A[x]=A[y]end return z end end local 
+function bindBranchBody(j)local k,l=table.create(#j),table.create(#j+1)l[#j+1]=#
+j+1 for m=#j,1,-1 do local n=j[m]l[m]=if n[1]==23 then l[n[4] ]else m end for m,
+n in j do local o,p,q,r,s,t,u,v=unpack(n)local w=l[m+1]if o==23 or(o>=27 and o<=
+32)or o==77 then r=l[r]end local x=if o==h then bindModuloTest(n,j[m+3],l,m+3)
+elseif o==33 or o==34 or o==43 then bindReduction(j,m,l)else nil if x then k[m]=
+x elseif o==f then local y,z=l[s],l[m+2]k[m]=function(A)A[p]=r return if not(A[q
+]<r)then y else z end elseif o==g then local y,z=l[s],l[m+2]k[m]=function(A)A[p]
+=r return if not(r<A[q])then y else z end elseif o==h then local y=l[m+3]k[m]=
+function(z)local A=z[q]*r z[p]=A local B=A+t z[s]=B z[u]=B%v return y end elseif
+o==23 then k[m]=function()return r end elseif o==27 then k[m]=function(y)return
+if y[p]==y[q]then r else w end elseif o==28 then k[m]=function(y)return if y[p]
+<=y[q]then r else w end elseif o==29 then k[m]=function(y)return if y[p]<y[q]
+then r else w end elseif o==30 then k[m]=function(y)return if y[p]~=y[q]then r
+else w end elseif o==31 then k[m]=function(y)return if not(y[p]<=y[q])then r
+else w end elseif o==32 then k[m]=function(y)return if not(y[p]<y[q])then r else
+w end elseif o==77 then k[m]=function(y)return if(y[p]==q)~=s then r else w end
+elseif o==5 then k[m]=function(y)y[p]=r return w end elseif o==6 then k[m]=
+function(y)y[p]=y[q]return w end elseif o==33 then k[m]=function(y)y[p]=y[q]+y[r
+]return w end elseif o==34 then k[m]=function(y)y[p]=y[q]-y[r]return w end
+elseif o==35 then k[m]=function(y)y[p]=y[q]*y[r]return w end elseif o==36 then k
+[m]=function(y)y[p]=y[q]/y[r]return w end elseif o==37 then k[m]=function(y)y[p]
+=y[q]%y[r]return w end elseif o==39 then k[m]=function(y)y[p]=y[q]+r return w
+end elseif o==40 then k[m]=function(y)y[p]=y[q]-r return w end elseif o==41 then
+k[m]=function(y)y[p]=y[q]*r return w end elseif o==42 then k[m]=function(y)y[p]=
+y[q]/r return w end else k[m]=function(y)y[p]=y[q]%r return w end end end return
+k,l[1]end local function branchedRegion(j,k,l)local m=j+2 local n,o=
+bindBranchBody(k)local p=#k return function(q)local r,s,t=q[j],q[j+1],q[m]if not
+numericBounds(r,s,t)then return false end for u in l do if outsideControl(u,j)
+and type(q[u])~='number'then return false end end local u for v=t,r,s do q[m]=v
+local w=o while w<=p do w=n[w](q)end u=v end if u~=nil then q[m]=u+s end return
+true end end local function fuseBranchBody(j)for k=1,#j do local l,m,n=j[k],j[k+
+1],j[k+2]if l[1]==5 and m and m[1]==32 then if l[2]==m[3]then l[1],l[3],l[5]=f,m
+[2],m[4]elseif l[2]==m[2]then l[1],l[3],l[5]=g,m[3],m[4]end elseif l[1]==41 and
+m and n and m[1]==39 and n[1]==43 and l[2]==m[3]and m[2]==n[3]then l[1],l[5],l[6
+]=h,m[2],m[4]l[7],l[8]=n[2],n[4]end end end local function analyzeBranchedRegion
+(j,k,l,m)local n=l-k-2 if n>62 then return nil end local o,p=table.create(n),
+table.create(n+1)p[n+1]={}local q for r=n,1,-1 do local s=j[k+r]local t,u,v,w,x,
+y=s[1],s[2],s[3],s[4],s[5],s[6]if t==23 or(t>=27 and t<=32)or(t==77 and type(x)
+=='number')then y-=k if y<=r or y>n+1 then return nil end q=true if t==23 then p
+[r]=p[y]else local z=table.clone(p[r+1])for A in p[y]do z[A]=true end z[u]=true
+if t~=77 then z[v]=true end p[r]=z end o[r]={t,u,if t==77 then x else v,y,w}
+elseif t==5 or t==6 or(t>=33 and t<=37)or(t>=39 and t<=43)then if not
+outsideControl(u,m)then return nil end local z=table.clone(p[r+1])z[u]=nil if t
+==5 or t>=39 then if type(x)~='number'then return nil end w=x end if t~=5 then z
+[v]=true end if t>=33 and t<=37 then z[w]=true end p[r]=z o[r]={t,u,v,w}else
+return nil end end if not q then return nil end fuseBranchBody(o)return
+branchedRegion(m,o,p[1])end local function analyzeLoop(j,k,l)local m,n=l[2],l[6]
+local o=n-k-2 if o<1 then return nil end local p=j[n-1]if p[1]~=57 or p[2]~=m or
+p[6]~=k+1 then return nil end if o<=3 then local q=analyzeAccumulator(j,k,n,m,o)
+if q then return q end end if o==4 then local q=analyzeRecurrence(j,k,m)if q
+then return q end end return analyzeRegion(j,k,n,m)or analyzeBranchedRegion(j,k,
+n,m)end local function analyze(j)local k local l=j.code for m,n in ipairs(l)do
+if n[1]==56 then local o=analyzeLoop(l,m,n)if o then k=k or{}k[m+1]=o end end
+end return k end return table.freeze({analyze=analyze})end function a.c()local b
+=a.cache.c if not b then b={c=__modImpl()}a.cache.c=b end return b.c end end do
+local function __modImpl()local function analyzeRecurrence(b)local c=b.code if b
+.numparams~=2 or b.usesVarargs or#c~=8 then return nil end local d,e,f,g,h,i,j,k
+=table.unpack(c)local l=d[5]if d[1]~=77 or d[2]~=1 or d[4]~=true or d[6]~=3 or
+type(l)~='number'or l%1~=0 or math.abs(l)>1048576 or e[1]~=22 or e[2]~=2 or e[3]
+~=2 or f[1]~=9 or f[2]<3 or(g[1]~=39 and g[1]~=40)or g[2]~=f[2]+1 or g[3]~=1 or
+h[1]~=41 or h[2]~=f[2]+2 or h[3]~=2 or i[1]~=21 or i[2]~=f[2]or i[3]~=3 or i[4]
+~=2 or j[1]~=33 or j[3]~=1 or j[4]~=i[2]or k[1]~=22 or k[2]~=j[2]or k[3]~=2 then
+return nil end local m=if g[1]==39 then g[5]else-g[5]if m==0 or m%1~=0 or math.
+abs(m)>1048576 then return nil end return{'recurrence',f[3],l,m,h[5]}end local e
+={function(b)return b end,function(b,c)return c end,function(b,c,d)return d end,
+function(c,d,e,f)return f end}local f={[33]=function(f,g)return f+g end,[34]=
+function(f,g)return f-g end,[35]=function(f,g)return f*g end,[36]=function(f,g)
+return f/g end,[37]=function(f,g)return f%g end,[38]=function(f,g)return f^g end
+,[81]=function(f,g)return f//g end}local function binary(g,h,i)if g==e[1]and h==
+e[2]then return i elseif g==e[2]and h==e[3]then return function(j,k,l)return i(k
+,l)end end return function(j,k,l,m)return i(g(j,k,l,m),h(j,k,l,m))end end local 
 function literal(g)return function()return g end end local function 
 analyzeExpressions(g)local h=g.code local i=#h local j=g.numparams if j<1 or j>4
 or i<2 or i>6 or g.usesVarargs then return nil end local k=h[i]if k[1]~=22 or(k[

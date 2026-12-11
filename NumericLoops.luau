@@ -523,6 +523,49 @@ local function bindRotations(base, body)
 	return stages
 end
 
+local function independentSums(base, body)
+	local indexReg = base + 2
+	local lanes = {}
+	for _, row in body do
+		local op, dest = row[1], row[2]
+		if (op ~= 33 and op ~= 34) or row[3] ~= dest or row[4] ~= indexReg or lanes[dest] then return nil end
+		lanes[dest] = op
+	end
+	return function(r)
+		local limit, step, first = r[base], r[base + 1], r[indexReg]
+		if not numericBounds(limit, step, first) then return false end
+		for dest in lanes do
+			if type(r[dest]) ~= "number" then return false end
+		end
+		-- Each lane reads only its own previous value and the numeric iteration index.
+		local distance = (limit - first) / step
+		local last
+		for dest, op in lanes do
+			local sum = r[dest]
+			local exact, finalIndex
+			if distance >= 31 then
+				exact, finalIndex = exactLinearSum(limit, step, first, sum, 1, if op == 33 then 1 else -1, 0, distance)
+			end
+			if finalIndex ~= nil then
+				sum, last = exact, finalIndex
+			elseif op == 33 then
+				for index = first, limit, step do
+					sum += index
+					last = index
+				end
+			else
+				for index = first, limit, step do
+					sum -= index
+					last = index
+				end
+			end
+			r[dest] = sum
+		end
+		if last ~= nil then r[indexReg] = last + step end
+		return true
+	end
+end
+
 local function analyzeRegion(code, pc, exit, base)
 	local written = {[base] = true, [base + 1] = true, [base + 2] = true}
 	local body, inputs = {}, {}
@@ -552,6 +595,10 @@ local function analyzeRegion(code, pc, exit, base)
 		end
 		written[a] = true
 		body[#body + 1] = {op, a, b, c}
+	end
+	if #body >= 2 and body[1][4] == base + 2 and body[1][2] == body[1][3] then
+		local sums = independentSums(base, body)
+		if sums then return sums end
 	end
 	if #body >= 4 and (body[1][1] == 33 or body[1][1] == 34) then
 		local stages = bindRotations(base, body)
