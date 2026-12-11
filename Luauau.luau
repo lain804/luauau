@@ -168,6 +168,18 @@ local function fuseInstructions(proto)
 	for pc, ins in code do
 		local cursor = pc
 		local op = ins[1]
+		if op == 6 then
+			local second, third = code[pc + 1], code[pc + 2]
+			if second and third and second[1] == 6 and third[1] == 6
+				and second[2] == ins[2] + 1 and third[2] == ins[2] + 2
+				and second[3] == ins[3] + 1 and third[3] == ins[3] + 2
+				-- Multiple assignment snapshots all sources. Forward overlap needs sequential MOVEs.
+				and (ins[2] <= ins[3] or ins[2] >= ins[3] + 3) then
+				if not fused then fused = clone(code) end
+				fused[pc] = table.freeze({-6, ins[2], ins[3]})
+			end
+			continue
+		end
 		if op == 13 then
 			local sum, store = code[pc + 1], code[pc + 2]
 			if sum and store and sum[1] == 33 and sum[3] == ins[2]
@@ -578,6 +590,10 @@ local function load(module, environment, options)
 							local argument = registers[ins[3]]
 							registers[a + 1] = argument
 							registers[a] = f(argument)
+							pc += 2
+						elseif op == -6 then -- Three adjacent moves
+							local b = ins[3]
+							registers[a], registers[a + 1], registers[a + 2] = registers[b], registers[b + 1], registers[b + 2]
 							pc += 2
 						elseif op == -1 then -- Protected iterator continuation
 							iteration[3], iteration[4], iteration[5] = top, open, pc - 1

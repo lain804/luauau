@@ -639,9 +639,12 @@ false end if C==y then return true end elseif B==21 and D>0 and E>0 then if y>=C
 and y<C+D then return false end if y>=C and y<C+E-1 then return true end elseif
 B==22 and D>0 then return y<C or y>=C+D-1 else return false end end return false
 end local function fuseInstructions(w)local x=w.code local y for z,A in x do
-local B=z local C=A[1]if C==13 then local D,E=x[z+1],x[z+2]if D and E and D[1]==
-33 and D[3]==A[2]and E[1]==14 and E[2]==D[2]and E[3]==A[3]and E[4]==A[4]then if
-not y then y=m(x)end y[z]=table.freeze({-3,A[2],A[3],A[4],D[2],D[4]})end
+local B=z local C=A[1]if C==6 then local D,E=x[z+1],x[z+2]if D and E and D[1]==6
+and E[1]==6 and D[2]==A[2]+1 and E[2]==A[2]+2 and D[3]==A[3]+1 and E[3]==A[3]+2
+and(A[2]<=A[3]or A[2]>=A[3]+3)then if not y then y=m(x)end y[z]=table.freeze({-6
+,A[2],A[3]})end continue end if C==13 then local D,E=x[z+1],x[z+2]if D and E and
+D[1]==33 and D[3]==A[2]and E[1]==14 and E[2]==D[2]and E[3]==A[3]and E[4]==A[4]
+then if not y then y=m(x)end y[z]=table.freeze({-3,A[2],A[3],A[4],D[2],D[4]})end
 continue elseif C==43 then local D=x[z+1]if D and D[1]==77 and D[2]==A[2]then if
 not y then y=m(x)end y[z]=table.freeze({-4,A[2],A[3],D[4],A[5],D[6],D[5]})end
 continue elseif C==12 then local D,E=x[z+1],x[z+2]if D and D[1]==6 and D[2]==A[2
@@ -752,32 +755,33 @@ aR=aE[aO[3] ]%aO[5]aE[aQ]=aR if not ay then break end if(aR==aO[7])~=aO[4]then
 aL=aO[6]else aL+=1 end elseif aP==-5 then local aR,aS,aT=aO[5],aO[7],aO[8]local
 aU=ag[aR]if aU==nil then aU=af[aR]end if aS~=nil then aU=aU[aS]end if aT~=nil
 then aU=aU[aT]end aE[aQ]=aU if not ay then break end local aV=aE[aO[3] ]aE[aQ+1]
-=aV aE[aQ]=aU(aV)aL+=2 elseif aP==-1 then aI[3],aI[4],aI[5]=aM,aN,aL-1 return x
-else(if aH then aH.env else af)[aO[5] ]=aE[aQ]end else if aP==15 then aE[aQ]=aE[
-aO[3] ][aO[5] ]elseif aP==13 then aE[aQ]=aE[aO[3] ][aE[aO[4] ] ]elseif aP==10
-then local aR=aD[aO[3] ]aR[1][aR[2] ]=aE[aQ]elseif aP==12 then local aR,aS,aT=aO
-[5],aO[7],aO[8]local aU=if av then av[aO]else nil local aV if aU then aV=aU[1]
-elseif am then aV=am[aR]if aS~=nil and aV~=nil then aV=aV[aS]end if aT~=nil and
-aV~=nil then aV=aV[aT]end av[aO]={aV}else aV=ag[aR]if aV==nil then aV=(if aH
-then aH.env else af)[aR]end if aS~=nil then aV=aV[aS]end if aT~=nil then aV=aV[
-aT]end end if aH and aS==nil then if aR=='getfenv'and aV==u then aV=guestGetfenv
-elseif aR=='setfenv'and aV==v then aV=guestSetfenv end end aE[aQ]=aV elseif aP==
-14 then aE[aO[3] ][aE[aO[4] ] ]=aE[aQ]else if aN then closeCells(aN,aQ)end end
-end else if aP<23 then if aP==22 then if ai then interrupt(aE,aG,aC,aD,aL-1,aM)
-end if aN then closeCells(aN,1)end if not ay then return end local aR=aO[3]if aR
-==2 then return aE[aQ]elseif aR==1 then return elseif aR==3 then return aE[aQ],
-aE[aQ+1]elseif aR==4 then return aE[aQ],aE[aQ+1],aE[aQ+2]end return l(aE,aQ,if
-aR==0 then aM else aQ+aR-2)elseif aP==21 then if ai then interrupt(aE,aG,aC,aD,
-aL-1,aM)if not ay then break end end local aR,aS,aT=aE[aQ],aO[3],aO[4]if aT==2
-then if aS==2 then aE[aQ]=aR(aE[aQ+1])elseif aS==3 then aE[aQ]=aR(aE[aQ+1],aE[aQ
-+2])elseif aS==1 then aE[aQ]=aR()elseif aS==4 then aE[aQ]=aR(aE[aQ+1],aE[aQ+2],
-aE[aQ+3])else aE[aQ]=aR(l(aE,aQ+1,if aS==0 then aM else aQ+aS-1))end elseif aT==
-1 then if aS==2 then aR(aE[aQ+1])elseif aS==3 then aR(aE[aQ+1],aE[aQ+2])elseif
-aS==1 then aR()elseif aS==4 then aR(aE[aQ+1],aE[aQ+2],aE[aQ+3])else aR(l(aE,aQ+1
-,if aS==0 then aM else aQ+aS-1))end elseif aT==3 then aE[aQ],aE[aQ+1]=
-fromArguments(aR,aE,aQ,aS,aM)elseif aT==4 then aE[aQ],aE[aQ+1],aE[aQ+2]=
-fromArguments(aR,aE,aQ,aS,aM)else if aT==0 and not aG and aN==nil then local aU=
-aJ[aL]if aU[1]==22 and aU[2]==aQ and aU[3]==0 then return returnIfAlive(
+=aV aE[aQ]=aU(aV)aL+=2 elseif aP==-6 then local aR=aO[3]aE[aQ],aE[aQ+1],aE[aQ+2]
+=aE[aR],aE[aR+1],aE[aR+2]aL+=2 elseif aP==-1 then aI[3],aI[4],aI[5]=aM,aN,aL-1
+return x else(if aH then aH.env else af)[aO[5] ]=aE[aQ]end else if aP==15 then
+aE[aQ]=aE[aO[3] ][aO[5] ]elseif aP==13 then aE[aQ]=aE[aO[3] ][aE[aO[4] ] ]elseif
+aP==10 then local aR=aD[aO[3] ]aR[1][aR[2] ]=aE[aQ]elseif aP==12 then local aR,
+aS,aT=aO[5],aO[7],aO[8]local aU=if av then av[aO]else nil local aV if aU then aV
+=aU[1]elseif am then aV=am[aR]if aS~=nil and aV~=nil then aV=aV[aS]end if aT~=
+nil and aV~=nil then aV=aV[aT]end av[aO]={aV}else aV=ag[aR]if aV==nil then aV=(
+if aH then aH.env else af)[aR]end if aS~=nil then aV=aV[aS]end if aT~=nil then
+aV=aV[aT]end end if aH and aS==nil then if aR=='getfenv'and aV==u then aV=
+guestGetfenv elseif aR=='setfenv'and aV==v then aV=guestSetfenv end end aE[aQ]=
+aV elseif aP==14 then aE[aO[3] ][aE[aO[4] ] ]=aE[aQ]else if aN then closeCells(
+aN,aQ)end end end else if aP<23 then if aP==22 then if ai then interrupt(aE,aG,
+aC,aD,aL-1,aM)end if aN then closeCells(aN,1)end if not ay then return end local
+aR=aO[3]if aR==2 then return aE[aQ]elseif aR==1 then return elseif aR==3 then
+return aE[aQ],aE[aQ+1]elseif aR==4 then return aE[aQ],aE[aQ+1],aE[aQ+2]end
+return l(aE,aQ,if aR==0 then aM else aQ+aR-2)elseif aP==21 then if ai then
+interrupt(aE,aG,aC,aD,aL-1,aM)if not ay then break end end local aR,aS,aT=aE[aQ]
+,aO[3],aO[4]if aT==2 then if aS==2 then aE[aQ]=aR(aE[aQ+1])elseif aS==3 then aE[
+aQ]=aR(aE[aQ+1],aE[aQ+2])elseif aS==1 then aE[aQ]=aR()elseif aS==4 then aE[aQ]=
+aR(aE[aQ+1],aE[aQ+2],aE[aQ+3])else aE[aQ]=aR(l(aE,aQ+1,if aS==0 then aM else aQ+
+aS-1))end elseif aT==1 then if aS==2 then aR(aE[aQ+1])elseif aS==3 then aR(aE[aQ
++1],aE[aQ+2])elseif aS==1 then aR()elseif aS==4 then aR(aE[aQ+1],aE[aQ+2],aE[aQ+
+3])else aR(l(aE,aQ+1,if aS==0 then aM else aQ+aS-1))end elseif aT==3 then aE[aQ]
+,aE[aQ+1]=fromArguments(aR,aE,aQ,aS,aM)elseif aT==4 then aE[aQ],aE[aQ+1],aE[aQ+2
+]=fromArguments(aR,aE,aQ,aS,aM)else if aT==0 and not aG and aN==nil then local
+aU=aJ[aL]if aU[1]==22 and aU[2]==aQ and aU[3]==0 then return returnIfAlive(
 fromArguments(aR,aE,aQ,aS,aM))end end local aU=k(fromArguments(aR,aE,aQ,aS,aM))
 if aT==0 then aM=aQ+aU.n-1 j(aU,1,aU.n,aQ,aE)else j(aU,1,aT-1,aQ,aE)end end
 elseif aP==16 then aE[aO[3] ][aO[5] ]=aE[aQ]elseif aP==17 then aE[aQ]=aE[aO[3] ]

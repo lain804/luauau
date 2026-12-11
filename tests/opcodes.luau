@@ -105,4 +105,24 @@ for _, opcode in {1, 62, 86} do
 	assert(not ok and string.find(message, "unsupported opcode " .. opcode, 1, true))
 end
 
-print("Opcode fixtures passed for NOP, LOADKX, JUMPX, COVERAGE, CMPPROTO and the three userdata variants")
+-- Exercise both directions of overlap and branches into either interior MOVE.
+local inputs = {11, false, {}, nil, 37, "six", nil, {}}
+for source = 0, 5 do
+	for dest = 0, 5 do
+		for skip = 0, 2 do
+			local words = {23 + skip * 65536}
+			local expected = table.clone(inputs)
+			for i = 0, 2 do
+				table.insert(words, 6 + (dest + i) * 256 + (source + i) * 65536)
+				if i >= skip then expected[dest + i + 1] = expected[source + i + 1] end
+			end
+			table.insert(words, 22 + 9 * 65536)
+			local run = VM.load(VM.deserialize(fixture(3, 8, 8, words)))
+			local results = table.pack(run(table.unpack(inputs, 1, 8)))
+			assert(results.n == 8)
+			for i = 1, 8 do assert(rawequal(results[i], expected[i])) end
+		end
+	end
+end
+
+print("Opcode fixtures passed for MOVE spans, NOP, LOADKX, JUMPX, COVERAGE, CMPPROTO and the three userdata variants")
