@@ -9,7 +9,9 @@
 
 Pass decoding options such as `decodeOp` to `deserialize` and execution options such as `callHooks` to `load`.
 
-`errorHandling = true` annotates string errors with guest function names, source lines, original bytecode PCs, and opcodes. Error objects keep their identity. `callHooks` supports `stepHook`, `interruptHook`, and `panicHook`. Hooks receive a one-based register array and a debug record with the original one-based word PC and a zero-based register top. Tracing and hooks use the ordinary call and loop paths.
+Both builds support `callHooks.interruptHook` at calls, returns, and loop checkpoints. Hooks receive a one-based register array and a record with the opcode name, original one-based word PC, and zero-based register top. The release VM updates this record when it invokes the interrupt hook.
+
+Debug builds also support `callHooks.stepHook`, `callHooks.panicHook`, and `errorHandling = true`. Error annotation adds guest function names, source lines, original bytecode PCs, and opcodes to string errors. Error objects keep their identity. Release builds reject requests for these three debug features.
 
 `extensions` can supply globals ahead of the environment. Dynamic imports look up the current environment. For an explicitly fixed import environment, enable `useImportConstants` and supply `staticEnvironment`. Each import is then resolved once per binding. `vectorCtor` and `vectorSize` customize vector constants for hosts with a different vector library. `decodeOp` can transform the instruction word for a custom opcode encoding.
 
@@ -46,7 +48,7 @@ python tools/run.py bench --samples 11 --loads 80
 
 Tests compare assertions, return tuples, and captured output with host Luau at compiler optimization levels 0, 1, and 2. Loader tests exercise versions 3-14, exact-version matching, truncation, malformed metadata, and bad instruction operands and targets. The benchmark runs equivalent, checksum-verified workloads and measures combined decode and bind time separately from repeated execution. `--candidate path/to/Alternative.luau` with `--engines native luauau candidate` compares a local implementation with the same workloads.
 
-The opcode report counts instructions observed with a step hook and transitions between successive steps in the same guest frame. Verified closure captures are included in the opcode count. The protected-iteration fixture uses ordinary execution because the traced iterator takes a different coroutine path. The standalone opcode fixtures cover the instructions the compiler corpus does not emit or reach.
+The opcode report counts instructions and transitions observed with a step hook in debug engines. It also checks the release engine when selected. Verified closure captures are included in the opcode count. The protected-iteration fixture uses ordinary execution because the traced iterator takes a different coroutine path. The standalone opcode fixtures cover the instructions the compiler corpus does not emit or reach.
 
 Research runs can add `--cold` for first execution, `--repeat` to batch short workloads at the same scale, and `--processes 3 --shuffle-seed 247` for independently shuffled CLI processes. Include `native-mutable` alongside `native` to compare a host function bound to an environment like the VM's. The census reports instruction transitions, call shapes, allocations, and selected fast-path activity. Use the ordinary benchmark command for timings.
 
@@ -66,7 +68,7 @@ python tools/run.py bench --engines native bundle candidate --candidate .luauau-
 
 The build bundles and minifies the runtime and tests it from an isolated consumer. Run `python tools/build.py --check` to verify that the checked-in bundle is reproducible. After editing the numeric kernel generator, run `python tools/generate_numeric_kernels.py` before rebuilding.
 
-Run `python tools/build.py --debug` to build `.luauau-debug/Luauau.luau` with automatic settings assertions. Release builds skip the automatic settings scan. Both builds validate bytecode and expose `VM.validatesettings(settings)` for explicit settings checks.
+Run `python tools/build.py --debug` to build `.luauau-debug/Luauau.luau` with automatic settings assertions and full diagnostics. Both builds validate bytecode and expose `VM.validatesettings(settings)` for explicit settings checks. The release VM discards local-variable and upvalue names after validating their metadata. Both builds allocate coverage counters only for instrumented functions.
 
 Host stack traces from the bundle point into the minified file. Use the root `Luauau.luau` entry point to debug against the source modules.
 
