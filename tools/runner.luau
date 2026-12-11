@@ -105,12 +105,106 @@ local function firstExecution(fn, scale)
 	return result, 1e3 * (os.clock() - start)
 end
 
-local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes, repeatCount, cold)
+local function collectHeap()
+	collectgarbage()
+	collectgarbage()
+end
+
+local function retainedKiB(count, prepare, bind)
+	local retained, closers = table.create(count), table.create(count)
+	local module = if bind then prepare() else nil
+	collectHeap()
+	local before = benchheap()
+	benchheap(true)
+	if bind then
+		for index = 1, count do retained[index], closers[index] = bind(module) end
+	else
+		for index = 1, count do retained[index] = prepare() end
+	end
+	benchheap(false)
+	collectHeap()
+	local after = benchheap()
+	assert(#retained == count)
+	for _, close in closers do close() end
+	return (after - before) / (1024 * count)
+end
+
+local function measurePhases(name, bytes, states, expected, scale, sampleCount, loadCount)
+	local heapCount = math.min(loadCount, 80)
+	for _, state in states do
+		local exports, env, config = state[6], state[7], state[8]
+		if exports then
+			assert(exports.luau_deserialize, "phase measurements require a split deserialize/load API")
+			state.prepare = function() return exports.luau_deserialize(bytes, config) end
+			state.bind = function(module) return exports.luau_load(module, env, config) end
+		else
+			state.prepare = function() return benchloadbytecode(bytes, name) end
+		end
+		state.phases = {prepare_us = {}, first_ms = {}, total_ms = {}}
+		if state.bind then state.phases.rebind_us = {} end
+		state.closers = table.create(loadCount)
+	end
+	for sample = 1, sampleCount do
+		for offset = 1, #states do
+			local state = states[(sample + offset - 2) % #states + 1]
+			local prepare, bind, closers = state.prepare, state.bind, state.closers
+			local prepared
+			local start = os.clock()
+			for _ = 1, loadCount do prepared = prepare() end
+			state.phases.prepare_us[sample] = 1e6 * (os.clock() - start) / loadCount
+			if bind then
+				start = os.clock()
+				for index = 1, loadCount do
+					local _, close = bind(prepared)
+					closers[index] = close
+				end
+				state.phases.rebind_us[sample] = 1e6 * (os.clock() - start) / loadCount
+				for _, close in closers do close() end
+				table.clear(closers)
+			end
+			local totalStart = os.clock()
+			local fn, close = prepare(), nil
+			if bind then fn, close = bind(fn) end
+			local runStart = os.clock()
+			local actual = pack(fn(scale))
+			local finish = os.clock()
+			state.phases.first_ms[sample] = 1e3 * (finish - runStart)
+			state.phases.total_ms[sample] = 1e3 * (finish - totalStart)
+			assert(same(actual, expected, {}, {}), name .. " first execution checksum mismatch for " .. state[1])
+			if close then close() end
+		end
+	end
+	for _, state in states do
+		for _, phase in {"prepare_us", "rebind_us", "first_ms", "total_ms"} do
+			local samples = state.phases[phase]
+			if samples then
+				for index, value in samples do samples[index] = string.format("%.9f", value) end
+				print(string.format("phase-samples\t%s\t%s\t%s\t%s", name, state[1], phase, table.concat(samples, ",")))
+			end
+		end
+		local preparedKiB = retainedKiB(heapCount, state.prepare)
+		local bindKiB = "-"
+		if state.bind then
+			bindKiB = string.format("%.4f", retainedKiB(heapCount, state.prepare, state.bind))
+		end
+		collectHeap()
+		benchallocations(true)
+		state[2](scale)
+		local allocationCount, allocatedBytes = benchallocations(false)
+		print(string.format("memory\t%s\t%s\t%.4f\t%s\t%d\t%d",
+			name, state[1], preparedKiB, bindKiB, allocationCount, allocatedBytes))
+	end
+end
+
+local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes, repeatCount, cold, stockBytecode, phases)
+	assert(not stockBytecode or benchloadbytecode, "stock bytecode benchmarks require a CLI built with tools/stock-cli.patch")
+	assert(not phases or (benchallocations and benchheap), "phase measurements require allocation instrumentation")
 	local batch = if repeatCount > 1 then table.create(repeatCount) else nil
 	print("workload\tengine\tload_us\texecute_ms\tmin_ms\tmax_ms\tchecksum")
 	if cold then print("phase\tworkload\tengine\tfirst_execute_ms") end
 	for _, case in cases do
 		local name, bytes, native = unpack(case, 1, 3)
+		if stockBytecode then native = benchloadbytecode(bytes, name) end
 		local expected, nativeFirst
 		if cold then
 			expected, nativeFirst = firstExecution(native, scale)
@@ -149,7 +243,7 @@ local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes,
 			assert(same(pack(fn(scale)), expected, {}, {}), name .. " warm-up checksum mismatch for " .. engineName)
 			local counters = if engineName == "candidate" then exports.researchCounters else nil
 			if counters then counters() end
-			states[#states + 1] = { engineName, fn, loadTime, {}, counters }
+			states[#states + 1] = { engineName, fn, loadTime, {}, counters, exports, env, config }
 		end
 		for sample = 1, sampleCount do
 			for offset = 1, #states do
@@ -196,6 +290,7 @@ local function bench(engines, cases, sampleCount, loadCount, scale, sampleTimes,
 				end
 			end
 		end
+		if phases then measurePhases(name, bytes, states, expected, scale, sampleCount, loadCount) end
 	end
 end
 

@@ -54,7 +54,7 @@ def run(args, paths, optimization):
             versions.add(bytecode[0])
             native = "nil"
             native_mutable = "nil"
-            if "native" in args.engines:
+            if "native" in args.engines and not args.stock_bytecode:
                 module = "native" + str(index)
                 source = b"return function(...)\n" + path.read_bytes() + b"\nend\n"
                 (directory / f"{module}.luau").write_bytes(source)
@@ -87,7 +87,8 @@ def run(args, paths, optimization):
         if args.mode == "bench":
             sample_times = str(args.sample_times or args.processes > 1).lower()
             arguments += (f", {args.samples}, {args.loads}, {args.scale}, {sample_times}, "
-                          f"{args.repeat}, {str(args.cold).lower()}")
+                          f"{args.repeat}, {str(args.cold).lower()}, "
+                          f"{str(args.stock_bytecode).lower()}, {str(args.phases).lower()}")
         elif args.opcode_coverage:
             arguments += ", true"
         setup = 'local runner = require("../tools/runner")\n' + f"runner.{args.mode}({arguments})\n"
@@ -95,7 +96,7 @@ def run(args, paths, optimization):
         driver.write_text(setup, encoding="ascii")
         print(f"{args.mode} -O{optimization} -g{args.debug}, bytecode {sorted(versions)}, "
               f"{len(paths)} workloads, {platform.system()} {platform.machine()}", flush=True)
-        subprocess.run([args.luau, f"-O{optimization}", *args.luau_flag, str(driver)],
+        subprocess.run([args.luau, f"-O{optimization}", f"-g{args.debug}", *args.luau_flag, str(driver)],
                        cwd=ROOT, check=True, timeout=args.timeout)
 
 
@@ -125,10 +126,13 @@ def main():
     parser.add_argument("--scale", type=positive, default=1, help="work per execution as a multiple of the default")
     parser.add_argument("--repeat", type=positive, default=1, help="benchmark invocations per timed sample at fixed scale")
     parser.add_argument("--cold", action="store_true", help="also measure first execution of each benchmark binding")
+    parser.add_argument("--stock-bytecode", action="store_true", help="run identical bytecode in the stock benchmark CLI")
+    parser.add_argument("--phases", action="store_true", help="measure preparation, rebinding, first run, total cost, and heap")
     parser.add_argument("--processes", type=positive, default=1, help="independent benchmark CLI processes per level")
     parser.add_argument("--shuffle-seed", type=int, help="seed for benchmark workload order (default 0 for multiple processes)")
     parser.add_argument("--timeout", type=positive, default=180, help="CLI timeout in seconds per process")
     args = parser.parse_args()
+    args.stock_bytecode = args.stock_bytecode or args.phases
     if args.engines is None:
         args.engines = ("native", "luauau") if args.mode == "test" else ENGINES
         if args.candidate:
@@ -150,6 +154,8 @@ def main():
         parser.error("no cases matched")
     if args.mode == "bench" and "native" not in args.engines:
         parser.error("benchmarks require the native engine for checksum verification")
+    if args.stock_bytecode and (args.mode != "bench" or "native-mutable" in args.engines):
+        parser.error("--stock-bytecode and --phases require bench mode without native-mutable")
     if args.opcode_coverage and (args.mode != "test" or args.engines[0] != "native"
                                  or not {"luauau", "candidate"}.intersection(args.engines)):
         parser.error("--opcode-coverage requires test mode with native first and a debug Luauau engine")
