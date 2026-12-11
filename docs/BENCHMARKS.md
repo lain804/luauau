@@ -1,5 +1,194 @@
 # Benchmark results
 
+## Exact-bytecode interpreter campaign
+
+The comparison uses `4e63ca4` as the before build and `b9258ad` as the after build. Both VM bundles were generated with Darklua 0.19.0. All three engines loaded the same Luau 0.748 bytecode compiled at -O2 -g2. The stock CLI was built in Release mode with MSVC 14.52.37025 and used its interpreter. The benchmark patch exposes the existing bytecode loader and allocation counters. Timing does not enable allocation callbacks.
+
+Windows x64, Core i5-12600K, logical CPU 2. Three fresh processes shuffled all 30 workloads with seeds 913–915. Each process rotated the three engine positions across 13 paired samples and checked every result against stock Luau. Preparation and rebinding used batches of 80. The first-run and end-to-end samples used freshly prepared bytecode and a fresh binding. End-to-end starts with bytecode in memory and ends when the guest returns. Stock preparation loads a runnable closure, so it has no separate rebind column.
+
+Across the 28 regular workloads, the geometric-mean warm speedup was **1.012?**. The three process geomeans were 1.016?, 1.011?, and 1.016?. The geometric-mean slowdown to stock fell from **9.575? to 9.450?**. Sensor frames improved 1.069?, events 1.059?, packets 1.056?, and nested 1.035?. The largest warm regression was array scan at 0.968?, with a paired interquartile range of 0.911?1.104?.
+
+The first-run and end-to-end geomeans improved 1.010?. Preparation and rebinding were 0.993? and 0.945? respectively across all 30 cases. The largest rebind regression was holdout rotations at 0.663?, with individual engine medians of 0.544 and 0.885 ?s. The largest increase in retained prepared heap was 1.25 KiB on progressions. A retained binding grew by 0.07 KiB, and the minified bundle grew from 70,904 to 73,249 bytes. The frame pool can retain at most 528 array slots per binding after warm-up and releases them on close.
+
+Callback chain fell from 18,042 to 45 allocation events per warm run, tuple router from 34,002 to 2, and holdout forwarding from 62,002 to 2. They still spend most of their time on guest call and register dispatch. The largest remaining warm gaps are packets at 34.205?, sensor frames at 27.712?, and tuple router at 25.763?. Dynamic import and field accesses dominate the first two. Tuple router still pays for guest calls and dispatch after frame allocation is removed.
+
+### Warm execution
+
+Times are medians. Slowdowns are medians of the matched VM-to-stock sample ratios. The paired speedup is before divided by after. Brackets give the interquartile range across all 39 ratios. The summary excludes affine and progressions, where Luauau can use exact closed-form reductions.
+
+| Workload | Stock warm ms | Before warm ms | After warm ms | Stock slowdown before / after | Paired speedup [Q1–Q3] |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affine | 2.506 | 0.0025 | 0.0018 | 0.001× / 0.001× | 1.171× [1.000–1.646] |
+| arithmetic | 1.258 | 1.374 | 1.399 | 1.083× / 1.106× | 1.001× [0.813–1.140] |
+| array_scan | 4.060 | 5.787 | 5.942 | 1.454× / 1.460× | 0.968× [0.911–1.104] |
+| branch_state | 3.089 | 20.031 | 20.207 | 6.543× / 6.503× | 0.997× [0.958–1.047] |
+| branches | 3.014 | 15.970 | 15.877 | 5.318× / 5.247× | 1.002× [0.960–1.056] |
+| call_shapes | 1.099 | 27.329 | 28.011 | 24.901× / 25.287× | 0.995× [0.964–1.028] |
+| callback_chain | 0.951 | 20.361 | 20.137 | 20.499× / 20.300× | 1.026× [1.010–1.063] |
+| calls | 1.157 | 12.423 | 12.465 | 10.644× / 10.703× | 0.997× [0.968–1.048] |
+| closures | 1.717 | 28.884 | 29.282 | 17.234× / 16.971× | 0.999× [0.957–1.018] |
+| damped_motion | 0.618 | 0.677 | 0.679 | 1.089× / 1.089× | 1.007× [0.951–1.139] |
+| events | 1.258 | 30.508 | 28.879 | 24.131× / 22.342× | 1.059× [1.037–1.084] |
+| graph | 1.481 | 27.234 | 27.060 | 18.482× / 18.213× | 0.999× [0.960–1.022] |
+| holdout_forwarding | 1.753 | 41.957 | 41.457 | 23.681× / 22.974× | 1.031× [0.998–1.053] |
+| holdout_rotations | 0.465 | 2.108 | 2.069 | 4.463× / 4.422× | 1.004× [0.920–1.109] |
+| iterables | 0.062 | 0.682 | 0.677 | 11.049× / 10.724× | 1.032× [0.995–1.050] |
+| ledger | 2.265 | 49.445 | 49.790 | 21.285× / 20.806× | 0.982× [0.950–1.039] |
+| markup | 5.905 | 34.291 | 33.735 | 5.383× / 5.390× | 0.995× [0.958–1.037] |
+| metamethods | 2.679 | 24.482 | 24.726 | 9.114× / 9.127× | 1.013× [0.962–1.041] |
+| nested | 0.516 | 10.317 | 9.982 | 20.024× / 19.236× | 1.035× [1.020–1.051] |
+| packets | 1.014 | 36.351 | 34.584 | 36.061× / 34.205× | 1.056× [1.050–1.073] |
+| phase_accumulators | 0.380 | 3.375 | 3.349 | 8.878× / 8.812× | 1.007× [0.996–1.038] |
+| phase_filter | 2.934 | 17.123 | 17.515 | 5.858× / 5.953× | 0.991× [0.929–1.042] |
+| progressions | 3.159 | 0.142 | 0.138 | 0.046× / 0.045× | 1.022× [1.007–1.049] |
+| records | 9.596 | 49.119 | 48.555 | 5.144× / 5.037× | 1.016× [0.971–1.073] |
+| registers | 1.077 | 4.861 | 4.731 | 4.426× / 4.336× | 1.022× [0.927–1.159] |
+| sensor_frames | 0.782 | 25.023 | 22.906 | 29.259× / 27.712× | 1.069× [1.039–1.123] |
+| short_reductions | 2.906 | 36.566 | 36.497 | 12.609× / 12.744× | 1.002× [0.983–1.034] |
+| structured_text | 7.960 | 43.215 | 42.589 | 5.526× / 5.497× | 1.006× [0.973–1.072] |
+| tables | 1.960 | 41.449 | 42.611 | 21.139× / 21.459× | 0.996× [0.971–1.025] |
+| tuple_router | 0.935 | 24.591 | 23.936 | 26.454× / 25.763× | 1.026× [0.977–1.094] |
+
+### Preparation and first execution
+
+Prepared VM modules include bytecode validation and execution plan construction. Rebinding times exclude closing the bindings. The first-run column starts after binding.
+
+| Workload | Prepare µs stock / before / after | Rebind µs before / after | First ms stock / before / after | Total ms stock / before / after |
+| --- | ---: | ---: | ---: | ---: |
+| affine | 0.336 / 16.235 / 16.597 | 0.836 / 0.686 | 2.487 / 0.0032 / 0.0030 | 2.487 / 0.024 / 0.023 |
+| arithmetic | 0.374 / 20.395 / 18.853 | 1.069 / 0.846 | 1.247 / 1.347 / 1.349 | 1.247 / 1.375 / 1.380 |
+| array_scan | 0.402 / 23.417 / 21.670 | 0.494 / 0.525 | 3.999 / 5.584 / 5.709 | 3.999 / 5.608 / 5.734 |
+| branch_state | 0.497 / 37.977 / 37.661 | 0.835 / 0.559 | 3.094 / 20.438 / 20.724 | 3.094 / 20.475 / 20.766 |
+| branches | 0.453 / 46.582 / 48.286 | 0.649 / 1.044 | 3.097 / 16.953 / 17.070 | 3.098 / 16.990 / 17.115 |
+| call_shapes | 2.298 / 90.111 / 88.955 | 0.774 / 0.940 | 1.080 / 26.837 / 26.513 | 1.082 / 26.968 / 26.638 |
+| callback_chain | 1.090 / 103.389 / 102.774 | 0.698 / 0.555 | 0.947 / 20.200 / 19.441 | 0.948 / 20.305 / 19.581 |
+| calls | 1.244 / 70.645 / 68.496 | 0.541 / 0.849 | 1.139 / 12.451 / 12.296 | 1.139 / 12.533 / 12.379 |
+| closures | 0.709 / 54.699 / 53.190 | 0.765 / 0.791 | 1.755 / 29.942 / 29.490 | 1.755 / 30.019 / 29.546 |
+| damped_motion | 0.301 / 20.333 / 19.663 | 0.779 / 0.526 | 0.621 / 0.667 / 0.671 | 0.621 / 0.693 / 0.693 |
+| events | 1.661 / 94.004 / 95.209 | 0.680 / 0.536 | 1.284 / 31.007 / 30.964 | 1.286 / 31.085 / 31.094 |
+| graph | 1.140 / 88.100 / 88.092 | 0.906 / 0.624 | 1.478 / 26.386 / 26.610 | 1.478 / 26.506 / 26.827 |
+| holdout_forwarding | 1.256 / 70.046 / 70.417 | 0.695 / 0.790 | 1.761 / 44.283 / 41.008 | 1.763 / 44.358 / 41.072 |
+| holdout_rotations | 0.532 / 41.318 / 40.877 | 0.544 / 0.885 | 0.465 / 2.131 / 2.118 | 0.466 / 2.168 / 2.169 |
+| iterables | 1.128 / 74.467 / 71.798 | 0.537 / 0.652 | 0.063 / 0.721 / 0.698 | 0.064 / 0.787 / 0.767 |
+| ledger | 1.315 / 106.870 / 111.819 | 0.819 / 0.743 | 2.328 / 50.359 / 50.319 | 2.330 / 50.466 / 50.415 |
+| markup | 0.740 / 54.297 / 56.594 | 0.740 / 0.790 | 5.818 / 29.667 / 29.345 | 5.819 / 29.721 / 29.407 |
+| metamethods | 1.169 / 75.468 / 73.395 | 0.591 / 0.556 | 2.666 / 24.619 / 24.431 | 2.667 / 24.683 / 24.505 |
+| nested | 0.436 / 28.987 / 29.211 | 0.505 / 0.800 | 0.516 / 10.392 / 9.879 | 0.517 / 10.424 / 9.914 |
+| packets | 1.591 / 121.855 / 124.229 | 0.968 / 0.579 | 0.992 / 37.088 / 35.864 | 0.994 / 37.194 / 35.967 |
+| phase_accumulators | 0.438 / 26.204 / 25.673 | 0.640 / 0.754 | 0.378 / 3.439 / 3.437 | 0.379 / 3.463 / 3.462 |
+| phase_filter | 0.476 / 43.554 / 45.229 | 0.558 / 0.621 | 2.942 / 17.214 / 17.293 | 2.942 / 17.255 / 17.335 |
+| progressions | 1.336 / 88.654 / 96.486 | 0.556 / 0.939 | 2.989 / 0.143 / 0.141 | 2.989 / 0.230 / 0.230 |
+| records | 1.901 / 109.775 / 114.849 | 0.531 / 0.548 | 9.270 / 47.547 / 47.949 | 9.272 / 47.667 / 48.068 |
+| registers | 0.655 / 61.499 / 62.841 | 0.576 / 0.958 | 1.082 / 4.643 / 4.825 | 1.082 / 4.697 / 4.901 |
+| sensor_frames | 1.543 / 113.043 / 118.759 | 0.884 / 0.654 | 0.763 / 24.725 / 22.107 | 0.766 / 24.839 / 22.428 |
+| short_reductions | 0.649 / 51.149 / 50.791 | 0.585 / 0.694 | 2.996 / 38.215 / 37.398 | 2.996 / 38.259 / 37.445 |
+| structured_text | 0.670 / 59.179 / 57.304 | 0.813 / 0.796 | 7.793 / 42.651 / 42.069 | 7.794 / 42.714 / 42.128 |
+| tables | 0.996 / 60.248 / 61.193 | 0.504 / 0.646 | 1.988 / 44.044 / 43.823 | 1.988 / 44.100 / 43.882 |
+| tuple_router | 1.088 / 69.448 / 70.124 | 0.689 / 0.585 | 0.942 / 24.516 / 24.274 | 0.943 / 24.583 / 24.342 |
+
+### Allocations and retained heap
+
+The stock allocator callback counts allocations and positive-size resize requests in one warm invocation after the timed samples. Allocated KiB sum the requested allocation sizes. Retained KiB measure 80 live prepared modules or bindings in a dedicated Luau heap category after full collection, divided by 80. Binding heap measures the closures and their close functions while sharing one prepared module. Each cell reports the median of the three processes.
+
+| Workload | Allocations stock / before / after | Allocated KiB stock / before / after | Prepared KiB stock / before / after | Binding KiB before / after |
+| --- | ---: | ---: | ---: | ---: |
+| affine | 0 / 2 / 2 | 0.00 / 0.16 / 0.16 | 0.45 / 4.80 / 4.80 | 1.51 / 1.58 |
+| arithmetic | 0 / 2 / 2 | 0.00 / 0.16 / 0.16 | 0.46 / 5.20 / 5.20 | 1.51 / 1.58 |
+| array_scan | 2 / 4 / 4 | 6250.05 / 6250.19 / 6250.19 | 0.54 / 7.16 / 7.16 | 1.51 / 1.58 |
+| branch_state | 0 / 2 / 2 | 0.00 / 0.19 / 0.19 | 0.57 / 9.12 / 9.12 | 1.51 / 1.58 |
+| branches | 0 / 2 / 2 | 0.00 / 0.17 / 0.17 | 0.59 / 10.62 / 10.62 | 1.51 / 1.58 |
+| call_shapes | 6 / 8 / 8 | 0.28 / 0.55 / 0.55 | 2.91 / 22.08 / 22.08 | 1.51 / 1.58 |
+| callback_chain | 11 / 18,042 / 45 | 0.56 / 1555.38 / 9.52 | 2.33 / 27.02 / 28.22 | 1.51 / 1.58 |
+| calls | 0 / 2 / 2 | 0.00 / 0.30 / 0.30 | 1.63 / 17.39 / 17.39 | 1.51 / 1.58 |
+| closures | 42,000 / 210,005 / 210,005 | 1968.75 / 12250.38 / 12250.38 | 1.29 / 14.34 / 14.34 | 1.51 / 1.58 |
+| damped_motion | 0 / 2 / 2 | 0.00 / 0.16 / 0.16 | 0.50 / 5.47 / 5.47 | 1.51 / 1.58 |
+| events | 10 / 81,041 / 81,041 | 0.64 / 5492.03 / 5492.47 | 2.49 / 24.09 / 25.27 | 1.51 / 1.58 |
+| graph | 737 / 984 / 983 | 501.48 / 535.88 / 532.02 | 1.59 / 23.41 / 23.41 | 1.51 / 1.58 |
+| holdout_forwarding | 0 / 62,002 / 2 | 0.00 / 4844.03 / 0.28 | 2.02 / 18.20 / 18.27 | 1.51 / 1.58 |
+| holdout_rotations | 0 / 2 / 2 | 0.00 / 0.30 / 0.30 | 0.80 / 10.41 / 10.41 | 1.51 / 1.58 |
+| iterables | 9 / 403 / 383 | 1.12 / 33.27 / 28.27 | 1.64 / 19.20 / 19.52 | 1.51 / 1.58 |
+| ledger | 267 / 42,269 / 42,269 | 19.80 / 4285.66 / 4285.66 | 2.04 / 27.22 / 27.22 | 1.51 / 1.58 |
+| markup | 28,006 / 56,008 / 56,008 | 14912.72 / 47866.96 / 47866.96 | 1.03 / 17.33 / 17.33 | 1.51 / 1.58 |
+| metamethods | 8 / 103,494 / 103,494 | 0.41 / 6191.12 / 6191.12 | 2.00 / 18.88 / 18.88 | 1.51 / 1.58 |
+| nested | 0 / 2 / 2 | 0.00 / 0.22 / 0.22 | 0.59 / 7.75 / 8.56 | 1.51 / 1.58 |
+| packets | 3 / 5 / 5 | 6.41 / 6.76 / 6.76 | 2.33 / 36.34 / 36.66 | 1.51 / 1.58 |
+| phase_accumulators | 0 / 2 / 2 | 0.00 / 0.17 / 0.17 | 0.57 / 6.25 / 6.25 | 1.51 / 1.58 |
+| phase_filter | 0 / 2 / 2 | 0.00 / 0.20 / 0.20 | 0.64 / 10.94 / 10.94 | 1.51 / 1.58 |
+| progressions | 0 / 2 / 2 | 0.00 / 0.38 / 0.38 | 1.80 / 23.25 / 24.50 | 1.51 / 1.58 |
+| records | 35,219 / 70,421 / 70,421 | 1891.31 / 4435.33 / 4435.33 | 2.57 / 31.05 / 31.05 | 1.51 / 1.58 |
+| registers | 0 / 2 / 2 | 0.00 / 0.41 / 0.41 | 0.98 / 16.14 / 16.14 | 1.51 / 1.58 |
+| sensor_frames | 3 / 5 / 5 | 5.68 / 5.96 / 5.96 | 1.85 / 35.45 / 35.62 | 1.51 / 1.58 |
+| short_reductions | 0 / 2 / 2 | 0.00 / 0.27 / 0.27 | 1.17 / 11.05 / 11.05 | 1.51 / 1.58 |
+| structured_text | 18,138 / 38,717 / 38,717 | 18392.99 / 41953.16 / 41953.16 | 1.01 / 16.64 / 16.64 | 1.51 / 1.58 |
+| tables | 6 / 104,008 / 104,008 | 2.30 / 6502.55 / 6502.55 | 1.48 / 15.08 / 15.48 | 1.51 / 1.58 |
+| tuple_router | 0 / 34,002 / 2 | 0.00 / 2656.55 / 0.30 | 2.00 / 18.00 / 18.06 | 1.51 / 1.58 |
+
+### Profiles and experiments
+
+Focused sampling ran packets, sensor frames, callback chain, tuple router, ledger, and nested at scale 3 with the stock CLI interpreter. The release executor was the top frame for 96.5% of weighted samples in packets, 95.5% in sensor frames, and 92.8% in nested. Callback chain had 70.9% in the executor and 9.4% in the vararg forwarding wrapper. Profiles resolve host frames, so the opcode census identified instruction pairs within the executor.
+
+In the scale-1 census, packets dispatched 125,723 fused import calls and 35,328 each of GETTABLE, ADD, and SETTABLE in its update sequence. Sensor frames dispatched 15,015 GETIMPORT–MOVE–CALL sequences for its loop test. Nested took 33,192 MODK-to-JUMPXEQKN transitions. Callback chain constructed 9,000 register frames and tuple router 17,000. In the 11-sample host microbenchmarks, clearing a reused frame took 7.78 ms versus 18.41 ms for fresh frames, and caching a repeated operand took 3.20 ms versus 5.25 ms for repeated table reads.
+
+Screening used two fresh processes per candidate and included stock plus the before bundle. The first five candidates used nine paired samples per process and seed 342. The remaining candidates used seven and seed 942 on logical CPU 2. The geomeans exclude the two exact reductions. Screening is directional. The final paired campaign above measures the integrated implementation.
+
+| Candidate | Warm geomean | Target result | Decision |
+| --- | ---: | --- | --- |
+| Merge adjacent moves | 1.008× | Tuple router 1.030× | Omit. The gain was small and several unrelated workloads slowed. |
+| Fuse table read, addition, and store | 0.999× | Packets 1.062× | Keep after the packet improvement repeated in the combined build. |
+| Inline fixed two- and three-result calls | 0.995× | Ledger 1.022× | Omit. The change increased dispatch size without a broad win. |
+| Reuse frames in bound straight-line functions | 0.995× | Tables 1.036×, registers 0.916× | Omit. Clearing the frame erased the benefit on several workloads. |
+| Combine adjacent moves with table updates | 1.002× | Packets 1.053×, tuple router 1.034× | Omit the move fusion. |
+| Reuse raw-vararg leaf frames | 1.015× | Callback chain 1.079× | Keep with the fixed-range proof and a shared pool capped by stack size. |
+| Fuse import, move, and one-result call | 1.007× | Sensor frames 1.077× | Keep after the sensor frames improvement repeated in the combined build. |
+| Prefix the existing import fusion with ADDK | 1.003× | Packets 1.049×, closures 0.922× | Omit. The effect did not compose with the import-and-move fusion. |
+| Fuse constant modulo with its equality jump | 1.008× | Nested 1.108× | Keep. The compiled pattern is general and the combined build reduced the nested gap. |
+| Skip the validated vararg prelude in untraced frames | 1.014× | Events 1.070× | Keep. Tracing retains the original entry PC. |
+| Combine both import experiments | 1.002× | Sensor frames 1.072×, packets 0.937× | Omit the ADDK prefix. |
+| Combine frame reuse and vararg prelude bypass | 1.038× | Events 1.131× | Combine with the retained instruction fusions. |
+| Pass a vararg entry sentinel and share the close-state table | 0.997× versus the integrated candidate | Closures 0.910× | Omit. A second design for reducing rebinding overhead lost warm performance. |
+
+### Fast-path audit
+
+The loader still validates the original bytecode. Fusions replace only the first row in a private execution plan, so a branch into the middle still executes the correct entry. They are disabled for traced bindings and bindings with static imports or virtual environments. Table updates perform the original writes in order and re-read aliased table and key registers before the store. Modulo and import fusion finish the current instruction after a yield or callback, then consult the close state before starting the next one. Import resolution runs on every invocation, so replacing an environment member takes effect immediately.
+
+Register reuse applies to raw-vararg leaf functions with at most four fixed parameters and a declared frame of at most 32 registers. Preparing the plan rejects open-result calls and open vararg reads, which could grow the frame beyond its declared size. A fresh capture can only alias a local register through a child closure. The loader forbids that capture mode on duplicate closures. The binding holds at most one cleared inactive frame per stack size. Active, suspended, reentrant, and failing calls retain ownership until successful return or unwinding. Closing the binding clears the saved frames. The untraced vararg entry can bypass PREPVARARGS because the loader requires it at entry and the wrapper already binds fixed parameters.
+
+The seeded differential case covers interleaved coroutine resumes, reentry, errors and subsequent calls, nil tuples, captured locals, oversized open returns, and modulo metamethods. The API fixtures exercise entry at the second instruction of a fusion, aliased table and key registers, close from a read or arithmetic callback, and a mutable imported function. Both bundles ran 84 differential cases at -O0, -O1, and -O2 with -g0 and -g2. Both passed API and opcode fixtures and the historical bytecode matrix for versions 3–14.
+
+### Reproduce
+
+Build the benchmark CLI from the Luau 0.748 source with the repository's benchmark patch. CMake can use the default generator on other platforms. Put Darklua 0.19.0 and the Luau 0.748 tools on PATH. The historical matrix uses the compiler executables from the versioned Luau releases. [Luau 0.748 release](https://github.com/luau-lang/luau/releases/tag/0.748)
+
+```powershell
+git clone --branch 0.748 --depth 1 https://github.com/luau-lang/luau.git .luauau-gap/stock
+$patch = (Resolve-Path tools/stock-cli.patch).Path
+git -C .luauau-gap/stock apply --unidiff-zero $patch
+cmake -S .luauau-gap/stock -B .luauau-gap/stock-build -G "Visual Studio 18 2026" -A x64 -DLUAU_BUILD_TESTS=OFF -DLUAU_BUILD_WEB=OFF
+cmake --build .luauau-gap/stock-build --config Release --target Luau.Repl.CLI
+foreach ($version in 590, 600, 610, 640, 720, 730, 736, 745, 748) {
+    $zip = ".luauau-gap/luau-0.$version.zip"
+    Invoke-WebRequest "https://github.com/luau-lang/luau/releases/download/0.$version/luau-windows.zip" -OutFile $zip
+    Expand-Archive $zip ".luauau-gap/compilers/$version" -Force
+}
+$cli = ".luauau-gap/compilers/748/luau.exe"
+$compiler = ".luauau-gap/compilers/748/luau-compile.exe"
+python tools/build.py --luau $cli --compiler $compiler
+python -c "import pathlib, subprocess; pathlib.Path('.luauau-gap/Before.luau').write_bytes(subprocess.check_output(['git', 'show', '4e63ca4:dist/Luauau.luau']))"
+$stock = ".luauau-gap/stock-build/Release/luau.exe"
+$shell = Get-Process -Id $PID
+$affinity = $shell.ProcessorAffinity
+try {
+    $shell.ProcessorAffinity = [IntPtr]4
+    python tools/run.py bench --phases --engines native candidate bundle --candidate .luauau-gap/Before.luau --luau $stock --compiler $compiler --processes 3 --shuffle-seed 913 --samples 13 --loads 80 --sample-times -O 2 -g 2 > .luauau-gap/campaign.tsv
+} finally {
+    $shell.ProcessorAffinity = $affinity
+}
+python tools/run.py bench --engines native bundle --luau $cli --compiler $compiler --luau-flag=--profile=10000 --filter packets --scale 3 --samples 11 --loads 1 -O 2 -g 2
+python tools/research.py counters --filter packets --luau $cli --compiler $compiler -O 2 -g 2
+& $cli -O2 tools/microbench.luau -a 11
+python tools/release.py --verify-only --historical-compilers .luauau-gap/compilers --luau $cli --compiler $compiler
+```
+
 ## Reusable bytecode modules restored
 
 In a focused follow-up on the same Windows host, `load(module, env)` reused
