@@ -72,8 +72,9 @@ def run(args, paths, optimization):
                 exports = "nil"
             elif name.startswith("fiu"):
                 exports = 'require("../Fiu/Source")'
-            elif name == "candidate":
-                relative = pathlib.Path(os.path.relpath(args.candidate, directory)).with_suffix("").as_posix()
+            elif name in ("candidate", "baseline"):
+                module = args.candidate if name == "candidate" else args.baseline
+                relative = pathlib.Path(os.path.relpath(module.resolve(), directory)).with_suffix("").as_posix()
                 if not relative.startswith("../"):
                     relative = "./" + relative
                 exports = f"require({quote(relative)})"
@@ -110,8 +111,9 @@ def positive(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("test", "bench"))
-    parser.add_argument("--engines", nargs="+", choices=(*ENGINES, "candidate", "bundle", "native-mutable"))
+    parser.add_argument("--engines", nargs="+", choices=(*ENGINES, "candidate", "baseline", "bundle", "native-mutable"))
     parser.add_argument("--candidate", type=pathlib.Path, help="additional module exposing the Luauau API")
+    parser.add_argument("--baseline", type=pathlib.Path, help="reference VM module to compare alongside a candidate")
     parser.add_argument("--compiler", default="luau-compile")
     parser.add_argument("--luau", default="luau")
     parser.add_argument("--luau-flag", action="append", default=[], help="extra runtime flag, e.g. --luau-flag=--profile")
@@ -135,15 +137,16 @@ def main():
     args.stock_bytecode = args.stock_bytecode or args.phases
     if args.engines is None:
         args.engines = ("native", "luauau") if args.mode == "test" else ENGINES
-        if args.candidate:
-            args.engines = (*args.engines, "candidate")
+        for name in ("candidate", "baseline"):
+            if getattr(args, name):
+                args.engines = (*args.engines, name)
     if args.mode == "test" and (args.cold or args.repeat != 1 or args.processes != 1
                                 or args.shuffle_seed is not None or "native-mutable" in args.engines):
         parser.error("--cold, --repeat, --processes, --shuffle-seed and native-mutable require bench mode")
-    if "candidate" in args.engines:
-        if not args.candidate or not args.candidate.is_file():
-            parser.error("candidate engine requires --candidate pointing to a Luau module")
-        args.candidate = args.candidate.resolve()
+    for name in ("candidate", "baseline"):
+        module = getattr(args, name)
+        if name in args.engines and (not module or not module.is_file()):
+            parser.error(f"{name} engine requires --{name} pointing to a Luau module")
     if "bundle" in args.engines and not (ROOT / "dist" / "Luauau.luau").is_file():
         parser.error("standalone bundle missing. Run python tools/build.py.")
     if any(engine.startswith("fiu") for engine in args.engines) and not (ROOT / "Fiu" / "Source.lua").is_file():
@@ -157,7 +160,7 @@ def main():
     if args.stock_bytecode and (args.mode != "bench" or "native-mutable" in args.engines):
         parser.error("--stock-bytecode and --phases require bench mode without native-mutable")
     if args.opcode_coverage and (args.mode != "test" or args.engines[0] != "native"
-                                 or not {"luauau", "candidate"}.intersection(args.engines)):
+                                 or not {"luauau", "candidate", "baseline"}.intersection(args.engines)):
         parser.error("--opcode-coverage requires test mode with native first and a debug Luauau engine")
     for optimization in args.optimization or ([0, 1, 2] if args.mode == "test" else [2]):
         for index in range(args.processes):

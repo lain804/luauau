@@ -399,7 +399,7 @@ local function test(engines, cases, opcodeCoverage)
 		end
 	end
 	for _, engine in engines do
-		if engine[1] == "luauau" or engine[1] == "bundle" or engine[1] == "candidate" then
+		if engine[1] == "luauau" or engine[1] == "bundle" or engine[1] == "candidate" or engine[1] == "baseline" then
 			checkLoader(engine[2], cases[1][2])
 		end
 	end
