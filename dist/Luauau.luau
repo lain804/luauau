@@ -97,21 +97,21 @@ register(I+2)I,O=I+1,E+1+L elseif H==58 then J,K=h(M,0,8),M>=0x80000000 verify(J
 elseif H==59 or H==61 or H==76 then register(I+(if H==76 then 3 else 4))I,O=I+1,
 E+1+L elseif H==65 then verify(E==1 and k.isvararg and I==k.numparams,
 'invalid vararg preparation')elseif H==69 then N=h(F,8,24)verify(N<=0x7fffff,
-'invalid coverage counter')elseif H==71 or H==72 then I,K,N=register(I),
-register(K),constant(J,2)elseif H>=77 and H<=80 then I,K,O=register(I),M>=
-0x80000000,E+1+L if H==78 then N=h(M,0,1)==1 elseif H>=79 then N=constant(h(M,0,
-24),if H==79 then 2 else 3)end elseif H==88 then I,N,O=register(I),M,E+1+L end
-end if H==65 then H=0 elseif H==64 then H=19 elseif H==67 then H=24 elseif H==88
-then H=23 elseif H==61 then H=59 elseif H>=77 and H<=80 then H=77 end local T=#u
-+1 u[T]={H,I,J,K,N,O,P,Q}v[T]=E w[T]=G t[E]=if S then-T else T end verify(B==nil
-,'unterminated variadic sequence')verify(not k.isvararg or w[1]==65,
-'missing vararg preparation')local E=#u for F,G in u do local H,I=G[1],G[6]if I
-then local J=t[I]verify(J and J>0,'invalid jump target')if H==59 or H==76 then
-local K=u[J]verify(K[1]==58 and K[2]==G[2],'invalid generic loop target')end
-verify(w[J]~=65,'jump enters vararg preparation')G[6]=J end if F==E then verify(
-H==22 or H==23 or H==24 or H==3,'instruction stream falls through')end table.
-freeze(G)end for F,G in y do verify(t[G]~=nil,'invalid fastcall target')end if q
-then for F,G in q do verify(t[G]and opcodeAt(G,nil)==87,
+'invalid coverage counter')k.coverage=k.coverage or{}elseif H==71 or H==72 then
+I,K,N=register(I),register(K),constant(J,2)elseif H>=77 and H<=80 then I,K,O=
+register(I),M>=0x80000000,E+1+L if H==78 then N=h(M,0,1)==1 elseif H>=79 then N=
+constant(h(M,0,24),if H==79 then 2 else 3)end elseif H==88 then I,N,O=register(I
+),M,E+1+L end end if H==65 then H=0 elseif H==64 then H=19 elseif H==67 then H=
+24 elseif H==88 then H=23 elseif H==61 then H=59 elseif H>=77 and H<=80 then H=
+77 end local T=#u+1 u[T]={H,I,J,K,N,O,P,Q}v[T]=E w[T]=G t[E]=if S then-T else T
+end verify(B==nil,'unterminated variadic sequence')verify(not k.isvararg or w[1]
+==65,'missing vararg preparation')local E=#u for F,G in u do local H,I=G[1],G[6]
+if I then local J=t[I]verify(J and J>0,'invalid jump target')if H==59 or H==76
+then local K=u[J]verify(K[1]==58 and K[2]==G[2],'invalid generic loop target')
+end verify(w[J]~=65,'jump enters vararg preparation')G[6]=J end if F==E then
+verify(H==22 or H==23 or H==24 or H==3,'instruction stream falls through')end
+table.freeze(G)end for F,G in y do verify(t[G]~=nil,'invalid fastcall target')
+end if q then for F,G in q do verify(t[G]and opcodeAt(G,nil)==87,
 'invalid feedback target')end end k.code=table.freeze(u)k.wordpc=table.freeze(v)
 k.lines=if n then table.freeze(n)else nil k.opcodes=table.freeze(w)end local 
 function parse(k,l)local m if type(k)=='string'then m=buffer.fromstring(k)elseif
@@ -174,28 +174,26 @@ then local Q=byte()verify(Q<32,'invalid line table interval')local R=bit32.
 rshift(F-1,Q)+1 local S=take(F+R*4)P=table.create(F)local T,U=0,0 local V,W=1,2^
 Q local X=S+F for Y=1,F do if Y==V then U=(U+g(m,X))%0x100000000 X+=4 V+=W end T
 =(T+e(m,S+Y-1))%256 P[Y]=U+T end end local Q,R if boolean()then local S=count(4)
-Q=table.create(S)for T=1,S do local U,V,W,X=stringRef(false),unsigned(),
-unsigned(),byte()verify(V<=W and W<=F and X<A,'invalid debug local')Q[T]=table.
-freeze({U,V+1,W+1,X+1})end table.freeze(Q)local T=count(1)verify(T==C,
-'invalid debug upvalue count')R=table.create(T)for U=1,T do R[U]=stringRef(false
-)end table.freeze(R)end local S local T=bit32.btest(E,8)if q>=11 and not(q==12
-and o==p and not T)then local U=count(2)S=table.create(U)for V=1,U do local W,X=
-byte(),unsigned()verify(W==0 and X<F,'invalid feedback slot')S[V]=X+1 end end if
-q>=12 then if T then for U=1,10 do local V=byte()if V<128 then verify(U<10 or V
-<=1,'inlining cost overflow')break end verify(U<10,'unterminated inlining cost')
-end end verify(o==p,'invalid prototype size')p=n end local U={id=z,bytecodeid=z-
-1,maxstacksize=A,numparams=B,nups=C,isvararg=D,usesVarargs=false,linedefined=N,
-debugname=if z==v and O==''then'(main)'else O,locals=Q,upvalueNames=R,children=
-table.freeze(M),constants=table.freeze(J),coverage={}}translate(U,wordAt,F,P,I,K
-,S,q,l.decodeOp)w[z]=table.freeze(U)end local z=unsigned()+1 local A=w[z]verify(
-A and A.nups==0,'invalid main prototype')verify(o==n,'trailing data')return
-table.freeze({version=q,typesVersion=s,main=A,protos=table.freeze(w)})end local 
-function load(k,l)if l==nil then l={}end if type(l)~='table'then error(
-'load options must be a table',0)end local m=l.bytecodeVersion if m~=nil and(
-type(m)~='number'or m%1~=0 or m<b or m>c)then error(
-'unsupported expected Luau bytecode version',0)end if l.vectorCtor~=nil and
-type(l.vectorCtor)~='function'then error('vectorCtor must be a function',0)end
-if l.vectorSize~=nil and l.vectorSize~=3 and l.vectorSize~=4 then error(
+for T=1,S do local U,V,W,X=stringRef(false),unsigned(),unsigned(),byte()verify(V
+<=W and W<=F and X<A,'invalid debug local')end local T=count(1)verify(T==C,
+'invalid debug upvalue count')for U=1,T do local V=stringRef(false)end end local
+S local T=bit32.btest(E,8)if q>=11 and not(q==12 and o==p and not T)then local U
+=count(2)S=table.create(U)for V=1,U do local W,X=byte(),unsigned()verify(W==0
+and X<F,'invalid feedback slot')S[V]=X+1 end end if q>=12 then if T then for U=1
+,10 do local V=byte()if V<128 then verify(U<10 or V<=1,'inlining cost overflow')
+break end verify(U<10,'unterminated inlining cost')end end verify(o==p,
+'invalid prototype size')p=n end local U={id=z,bytecodeid=z-1,maxstacksize=A,
+numparams=B,nups=C,isvararg=D,usesVarargs=false,linedefined=N,debugname=if z==v
+and O==''then'(main)'else O,children=table.freeze(M),constants=table.freeze(J)}
+translate(U,wordAt,F,P,I,K,S,q,l.decodeOp)w[z]=table.freeze(U)end local z=
+unsigned()+1 local A=w[z]verify(A and A.nups==0,'invalid main prototype')verify(
+o==n,'trailing data')return table.freeze({version=q,typesVersion=s,main=A,protos
+=table.freeze(w)})end local function load(k,l)if l==nil then l={}end if type(l)
+~='table'then error('load options must be a table',0)end local m=l.
+bytecodeVersion if m~=nil and(type(m)~='number'or m%1~=0 or m<b or m>c)then
+error('unsupported expected Luau bytecode version',0)end if l.vectorCtor~=nil
+and type(l.vectorCtor)~='function'then error('vectorCtor must be a function',0)
+end if l.vectorSize~=nil and l.vectorSize~=3 and l.vectorSize~=4 then error(
 'vectorSize must be 3 or 4',0)end if l.decodeOp~=nil and type(l.decodeOp)~=
 'function'then error('decodeOp must be a function',0)end return parse(k,l)end
 return table.freeze({load=load,opNames=d,latestVersion=c,minVersion=b})end
@@ -684,164 +682,167 @@ end local ah,ai=aa[ab+1],aa[ab+2]local aj=coroutine.create(function()
 generalizedIterator(ac,ah,ai,function(aj)o(w,aj)end)end)aa[ab],aa[ab+1],aa[ab+2]
 =function()return generalizedNext(aj,ad)end,nil,nil return false end local 
 function emptyTableShape(aa,ab)local ac=i(aa)for ad=1,math.floor(ab*0.5)+1 do ac
-[tostring(ad)]=true end table.clear(ac)return ac end local function load(aa,ab,
-ac)local ad=r[aa]if not ad then error(
-'expected a module returned by deserialize')end if ac==nil then ac=q elseif
-type(ac)~='table'then error('expected a settings table')end local ae=ac.
+[tostring(ad)]=true end table.clear(ac)return ac end local function 
+updateHookRecord(aa,ab,ac,ad)aa.pc=ab.wordpc[ac]aa.top=ad-1 aa.name=e.opNames[ab
+.opcodes[ac]+1]end local function load(aa,ab,ac)local ad=r[aa]if not ad then
+error('expected a module returned by deserialize')end if ac==nil then ac=q
+elseif type(ac)~='table'then error('expected a settings table')end local ae=ac.
 bytecodeVersion if ae~=nil and ae~=aa.version then error(
 'bytecode version does not match settings')end local af=ab if af==nil then af=
 setmetatable({},{__index=u(0)})af._G=af elseif type(af)~='table'then error(
 'expected an environment table')end local ag=ac.extensions or q local ah=ac.
-callHooks or q local ai,aj,ak=ah.stepHook,ah.interruptHook,ah.panicHook local al
-=ac.errorHandling or ai or aj or ak local am=if ac.useImportConstants then ac.
-staticEnvironment or q else nil local an=if al then q else ad[1]local ao=if al
-then q else ad[2]local ap=if al or am then q else ad[3]local aq=ad[4]local ar=if
-aq then setmetatable({},{__mode='k'})else nil local function threadEnvironment(
-as)local at=coroutine.running()if as~=nil then ar[at]=as end return ar[at]or af
-end local as if ac.useNativeNamecall then as=ac.namecallHandler if type(as)~=
-'function'then error('namecallHandler is required')end end local at=ac.
-generalizedIteration~=false local au=ac.reuseClosures~=false local av=if am then
-{}else nil local aw,ax={},{}local ay=true local az local aA local function 
-returnIfAlive(...)if ay then return...end return end local function execute(aB,
-aC,aD,aE,aF,aG,aH,...)local aI,aJ=ap[aB]or aB.code,an[aB]local aK,aL=1,aB.
+callHooks or q local ai=ah.interruptHook local aj,ak local al=ai if ac.
+errorHandling or ah.stepHook or ah.panicHook then error(
+[[stepHook, panicHook, and errorHandling require a debug build]])end local am=if
+ac.useImportConstants then ac.staticEnvironment or q else nil local an=if al
+then q else ad[1]local ao=if al then q else ad[2]local ap=if al or am then q
+else ad[3]local aq=ad[4]local ar=if aq then setmetatable({},{__mode='k'})else
+nil local function threadEnvironment(as)local at=coroutine.running()if as~=nil
+then ar[at]=as end return ar[at]or af end local as if ac.useNativeNamecall then
+as=ac.namecallHandler if type(as)~='function'then error(
+'namecallHandler is required')end end local at=ac.generalizedIteration~=false
+local au=ac.reuseClosures~=false local av=if am then{}else nil local aw,ax={},{}
+local ay=true local az local aA local function returnIfAlive(...)if ay then
+return...end return end local function interrupt(aB,aC,aD,aE,aF,aG)do
+updateHookRecord(aC,aD,aF,aG)end ai(aB,aC,aD,aa,aE)end local function execute(aB
+,aC,aD,aE,aF,aG,aH,...)local aI,aJ=ap[aB]or aB.code,an[aB]local aK,aL=1,aB.
 maxstacksize local aM if aH then aI,aK,aL,aM=aH[1],aH[2],aH[3],aH[4]end while ay
-do local aN=aI[aK]local aO,aP=aN[1],aN[2]if aF then aF.pc=aB.wordpc[aK]aF.top=aL
--1 aF.name=e.opNames[aB.opcodes[aK]+1]if ai then ai(aD,aF,aB,aa,aC)if not ay
-then break end end end aK+=1 if aO<33 then if aO<16 then if aO<10 then if aO==9
-then local aQ=aC[aN[3] ]aD[aP]=aQ[1][aQ[2] ]elseif aO==6 then aD[aP]=aD[aN[3] ]
-elseif aO==5 then aD[aP]=aN[5]elseif aO==0 then elseif aO==3 then aD[aP]=aN[5]aK
-=aN[6]elseif aO==7 then local aQ=aN[5]local aR=ag[aQ]if aR==nil then aR=(if aG
-then aG.env else af)[aQ]end if aG and aQ=='getfenv'and aR==u then aR=
-guestGetfenv elseif aG and aQ=='setfenv'and aR==v then aR=guestSetfenv end aD[aP
-]=aR elseif aO==-2 then local aQ=if not aM then aN[15]else nil if not aQ then
-local aR,aS,aT=aN[9],aN[11],aN[13]if aR then aD[aR]=aD[aN[10] ]end if aS then aD
-[aS]=aD[aN[12] ]end if aT then aD[aT]=aD[aN[14] ]end end local aR,aS,aT=aN[5],aN
-[7],aN[8]local aU=ag[aR]if aU==nil then aU=af[aR]end if aS~=nil then aU=aU[aS]
-end if aT~=nil then aU=aU[aT]end if aQ then if not ay then break end local aV,aW
-=aD[aQ],aD[aN[16] ]if aN[4]==2 then aD[aP]=aU(aV,aW)else aD[aP]=aU aU(aV,aW)end
-aK=aN[6]continue end aD[aP]=aU if not ay then break end local aV,aW=aN[3],aN[4]
-if aW==2 then if aV==3 then aD[aP]=aU(aD[aP+1],aD[aP+2])elseif aV==2 then aD[aP]
-=aU(aD[aP+1])elseif aV==4 then aD[aP]=aU(aD[aP+1],aD[aP+2],aD[aP+3])else aD[aP]=
-aU()end else if aV==3 then aU(aD[aP+1],aD[aP+2])elseif aV==2 then aU(aD[aP+1])
-elseif aV==4 then aU(aD[aP+1],aD[aP+2],aD[aP+3])else aU()end end aK=aN[6]elseif
-aO==-1 then aH[3],aH[4],aH[5]=aL,aM,aK-1 return x else(if aG then aG.env else af
-)[aN[5] ]=aD[aP]end else if aO==15 then aD[aP]=aD[aN[3] ][aN[5] ]elseif aO==13
-then aD[aP]=aD[aN[3] ][aD[aN[4] ] ]elseif aO==10 then local aQ=aC[aN[3] ]aQ[1][
-aQ[2] ]=aD[aP]elseif aO==12 then local aQ,aR,aS=aN[5],aN[7],aN[8]local aT=if av
-then av[aN]else nil local aU if aT then aU=aT[1]elseif am then aU=am[aQ]if aR~=
-nil and aU~=nil then aU=aU[aR]end if aS~=nil and aU~=nil then aU=aU[aS]end av[aN
-]={aU}else aU=ag[aQ]if aU==nil then aU=(if aG then aG.env else af)[aQ]end if aR
-~=nil then aU=aU[aR]end if aS~=nil then aU=aU[aS]end end if aG and aR==nil then
-if aQ=='getfenv'and aU==u then aU=guestGetfenv elseif aQ=='setfenv'and aU==v
-then aU=guestSetfenv end end aD[aP]=aU elseif aO==14 then aD[aN[3] ][aD[aN[4] ]
-]=aD[aP]else if aM then closeCells(aM,aP)end end end else if aO<23 then if aO==
-22 then if aj then aj(aD,aF,aB,aa,aC)end if aM then closeCells(aM,1)end if not
-ay then return end local aQ=aN[3]if aQ==2 then return aD[aP]elseif aQ==1 then
-return elseif aQ==3 then return aD[aP],aD[aP+1]elseif aQ==4 then return aD[aP],
-aD[aP+1],aD[aP+2]end return l(aD,aP,if aQ==0 then aL else aP+aQ-2)elseif aO==21
-then if aj then aj(aD,aF,aB,aa,aC)if not ay then break end end local aQ,aR,aS=aD
-[aP],aN[3],aN[4]if aS==2 then if aR==2 then aD[aP]=aQ(aD[aP+1])elseif aR==3 then
-aD[aP]=aQ(aD[aP+1],aD[aP+2])elseif aR==1 then aD[aP]=aQ()elseif aR==4 then aD[aP
-]=aQ(aD[aP+1],aD[aP+2],aD[aP+3])else aD[aP]=aQ(l(aD,aP+1,if aR==0 then aL else
-aP+aR-1))end elseif aS==1 then if aR==2 then aQ(aD[aP+1])elseif aR==3 then aQ(aD
-[aP+1],aD[aP+2])elseif aR==1 then aQ()elseif aR==4 then aQ(aD[aP+1],aD[aP+2],aD[
-aP+3])else aQ(l(aD,aP+1,if aR==0 then aL else aP+aR-1))end elseif aS==3 then aD[
-aP],aD[aP+1]=fromArguments(aQ,aD,aP,aR,aL)elseif aS==4 then aD[aP],aD[aP+1],aD[
-aP+2]=fromArguments(aQ,aD,aP,aR,aL)else if aS==0 and not aF and aM==nil then
-local aT=aI[aK]if aT[1]==22 and aT[2]==aP and aT[3]==0 then return
-returnIfAlive(fromArguments(aQ,aD,aP,aR,aL))end end local aT=k(fromArguments(aQ,
-aD,aP,aR,aL))if aS==0 then aL=aP+aT.n-1 j(aT,1,aT.n,aP,aD)else j(aT,1,aS-1,aP,aD
-)end end elseif aO==16 then aD[aN[3] ][aN[5] ]=aD[aP]elseif aO==17 then aD[aP]=
-aD[aN[3] ][aN[4] ]elseif aO==20 then local aQ,aR=aD[aN[3] ],aN[5]aD[aP+1]=aQ if
-as then local aS=aI[aK]local aT,aU=aS[3],aS[4]local aV=k(as(aR,l(aD,aP+1,if aT==
-0 then aL else aP+aT-1)))if aV[1]==true then if aU==0 then aL=aP+aV.n-2 j(aV,2,
-aV.n,aP,aD)else j(aV,2,aU,aP,aD)end aK+=1 continue end end local aS=aQ[aR]if aS
-==nil then error(string.format("attempt to call missing method '%s' of %s",
-tostring(aR),typeof(aQ)),0)end aD[aP]=aS elseif aO==19 then local aQ,aR=aN[5],aN
-[7]local aS=aN[8]local aT=if aG then aG.env else af local aU=aS~=nil and au and
-aT==af local aV=if aU then ax[aS]else nil if aV and aG and t[aV[1] ].env~=af
-then aU,aV=false,nil end local aW=aV~=nil if aW then aD[aP]=aV[1]local aX=aV[2]
-for aY=1,aQ.nups do local aZ,a_=aR[aY],aX[aY]if aZ[1]==0 then if not rawequal(a_
-[1][a_[2] ],aD[aZ[2] ])then aW=false break end elseif not rawequal(a_,aC[aZ[2] ]
-)then aW=false break end end end if not aW then local aX=if aQ.nups==0 then q
-else i(aQ.nups)local aY=aA(aQ,aX,aT)aD[aP]=aY for aZ=1,aQ.nups do local a_=aR[aZ
-]local a0,a1=a_[1],a_[2]local a2 if a0==0 then a2={nil,3,aD[a1]}a2[1]=a2 elseif
-a0==1 then if not aM then aM={}end a2=aM[a1]if not a2 then a2={aD,a1}aM[a1]=a2
-end else a2=aC[a1]end aX[aZ]=a2 end if aU and aV==nil then ax[aS]={aY,aX}end end
-else aD[aN[3] ][aN[4] ]=aD[aP]end else if aO<29 then if aO==28 then if aD[aP]<=
-aD[aN[3] ]then aK=aN[6]end elseif aO==24 then if aj then aj(aD,aF,aB,aa,aC)end
-aK=aN[6]elseif aO==23 then aK=aN[6]elseif aO==25 then if aD[aP]then aK=aN[6]end
-elseif aO==26 then if not aD[aP]then aK=aN[6]end else if aD[aP]==aD[aN[3] ]then
-aK=aN[6]end end else if aO==29 then if aD[aP]<aD[aN[3] ]then aK=aN[6]end elseif
-aO==32 then if not(aD[aP]<aD[aN[3] ])then aK=aN[6]end elseif aO==30 then if aD[
-aP]~=aD[aN[3] ]then aK=aN[6]end else if not(aD[aP]<=aD[aN[3] ])then aK=aN[6]end
-end end end end else if aO<44 then if aO==33 then aD[aP]=aD[aN[3] ]+aD[aN[4] ]
-elseif aO==39 then aD[aP]=aD[aN[3] ]+aN[5]elseif aO==43 then aD[aP]=aD[aN[3] ]%
-aN[5]elseif aO==41 then aD[aP]=aD[aN[3] ]*aN[5]elseif aO==40 then aD[aP]=aD[aN[3
-] ]-aN[5]elseif aO==34 then aD[aP]=aD[aN[3] ]-aD[aN[4] ]elseif aO==35 then aD[aP
-]=aD[aN[3] ]*aD[aN[4] ]elseif aO==37 then aD[aP]=aD[aN[3] ]%aD[aN[4] ]elseif aO
-==36 then aD[aP]=aD[aN[3] ]/aD[aN[4] ]elseif aO==38 then aD[aP]=aD[aN[3] ]^aD[aN
-[4] ]else aD[aP]=aD[aN[3] ]/aN[5]end else if aO<57 then if aO<49 then if aO==48
-then aD[aP]=aD[aN[3] ]or aN[5]elseif aO==44 then aD[aP]=aD[aN[3] ]^aN[5]elseif
-aO==45 then aD[aP]=aD[aN[3] ]and aD[aN[4] ]elseif aO==46 then aD[aP]=aD[aN[3] ]
-or aD[aN[4] ]else aD[aP]=aD[aN[3] ]and aN[5]end else if aO<53 then if aO==52
-then aD[aP]=#aD[aN[3] ]elseif aO==49 then local aQ,aR=aN[3],aN[4]local aS=aD[aR]
-if not aF and aR-aQ>=4 and type(aS)=='string'and#aS>=64 then local aT=
-joinStrings(aD,aQ,aR)if aT then aD[aP]=aT continue end end for aT=aR-1,aQ,-1 do
-aS=aD[aT]..aS end aD[aP]=aS elseif aO==50 then aD[aP]=not aD[aN[3] ]else aD[aP]=
--aD[aN[3] ]end else if aO==54 then aD[aP]=m(aN[5])elseif aO==53 then local aQ=aN
-[5]if aQ==nil then aD[aP]=i(aN[3])else local aR=aw[aN]if aR==nil then aR=
-emptyTableShape(aN[3],aQ)aw[aN]=aR end aD[aP]=m(aR)end elseif aO==56 then local
-aQ=if aJ then aJ[aK]else nil if aQ and aQ(aD)then aK=aN[6]continue end local aR,
-aS,aT=aD[aP],aD[aP+1],aD[aP+2]if type(aR)~='number'then aR=forNumber(aR,'limit')
-aD[aP]=aR end if type(aS)~='number'then aS=forNumber(aS,'step')aD[aP+1]=aS end
-if type(aT)~='number'then aT=forNumber(aT,'index')aD[aP+2]=aT end if not(if aS>0
-then aT<=aR else aR<=aT)then aK=aN[6]end else local aQ,aR=aN[3],aN[4]j(aD,aQ,if
-aR==0 then aL else aQ+aR-2,aN[5],aD[aP])end end end else if aO<72 then if aO==57
-then if aj then aj(aD,aF,aB,aa,aC)if not ay then break end end local aQ,aR=aD[aP
-+1],aD[aP]local aS=aD[aP+2]+aQ aD[aP+2]=aS if(if aQ>0 then aS<=aR else aR<=aS)
-then aK=aN[6]end elseif aO==58 then if aj then aj(aD,aF,aB,aa,aC)if not ay then
-break end end local aQ,aR,aS=aD[aP],aD[aP+1],aD[aP+2]local aT,aU=aN[3],aP+3 if
-aT==2 then aD[aU],aD[aU+1]=aQ(aR,aS)elseif aT==1 then aD[aU]=aQ(aR,aS)else local
-aV=k(aQ(aR,aS))j(aV,1,aT,aU,aD)end local aV=aD[aU]aD[aP+2]=aV if aV~=nil then aK
-=aN[6]end elseif aO==63 then local aQ=aN[3]if aQ==0 then if not aF and aM==nil
-then local aR=aI[aK]local aS=aR[2]if aR[1]==21 and aR[3]==0 and aR[4]==0 then
-local aT=aI[aK+1]if aT[1]==22 and aT[2]==aS and aT[3]==0 then local aU=aD[aS]
-local aV=aP-aS-1 if not aE then if aV==0 then return returnIfAlive(aU(...))
-elseif aV==1 then return returnIfAlive(aU(aD[aP-1],...))elseif aV==2 then return
-returnIfAlive(aU(aD[aP-2],aD[aP-1],...))elseif aV==3 then return returnIfAlive(
-aU(aD[aP-3],aD[aP-2],aD[aP-1],...))end end if aE and aV<=3 then local aW=aE.
-first or aB.numparams+1 if aV==0 then return returnIfAlive(aU(l(aE,aW,aE.n)))
-elseif aV==1 then return returnIfAlive(aU(aD[aP-1],l(aE,aW,aE.n)))elseif aV==2
-then return returnIfAlive(aU(aD[aP-2],aD[aP-1],l(aE,aW,aE.n)))else return
-returnIfAlive(aU(aD[aP-3],aD[aP-2],aD[aP-1],l(aE,aW,aE.n)))end end end elseif aR
-[1]==22 and aR[3]==0 then local aT=aP-aS if aT<=1 then if not aE then if aT==0
-then return...end return aD[aP-1],...end local aU=aE.first or aB.numparams+1 if
-aT==0 then return l(aE,aU,aE.n)end return aD[aP-1],l(aE,aU,aE.n)end end end if
-not aE then aE=k(...)aE.first=1 end local aR=aE.first or aB.numparams+1 local aS
-=math.max(0,aE.n-aR+1)aL=aP+aS-1 j(aE,aR,aR+aS-1,aP,aD)else if not aE then if aQ
-==2 then aD[aP]=...continue elseif aQ==3 then aD[aP],aD[aP+1]=...continue elseif
-aQ==4 then aD[aP],aD[aP+1],aD[aP+2]=...continue end aE=k(...)aE.first=1 end
-local aR=aE.first or aB.numparams+1 j(aE,aR,aR+aQ-2,aP,aD)end elseif aO==59 then
-if type(aD[aP])~='function'then error('attempt to iterate over a '..typeof(aD[aP
-])..' value',0)end aK=aN[6]elseif aO==69 then local aQ=aB.coverage local aR=aQ[
-aK-1]or aN[5]aQ[aK-1]=math.min(8388607,aR+1)else aD[aP]=aN[5]-aD[aN[4] ]end else
-if aO==77 then if(aD[aP]==aN[5])~=aN[4]then aK=aN[6]end elseif aO==76 then local
-aQ,aR=aD[aP],aN[6]aK=aR if at and type(aQ)~='function'then local aS=aB.code[aR]
-local aT,aU=aS[3],aS[6]local aV=prepareGeneric(aD,aP,aQ,aT,not aF and aU<=aR)if
-aV then local aW,aX=aD[aP+1],aD[aP+2]if not aE and aB.usesVarargs then aE=k(...)
-aE.first=1 end local aY={iterationCode(aI,aU,aR),aU,aL,aM}local aZ,a_ aK=aR+1
-local function finish(...)if(...)~=x then aZ=k(...)return true end aL,aM=aY[3],
-aY[4]if aY[5]~=aR then aK,a_=aY[5],true return true end return false end local 
-function visit(a0,a1,a2,a3,a4)if a0 then aD[aP+2]=a0[1]j(a0,1,aT,aP+3,aD)else aD
-[aP+2],aD[aP+3]=a1,a1 if aT>=2 then aD[aP+4]=a2 end if aT>=3 then aD[aP+5]=a3
-end if aT>=4 then aD[aP+6]=a4 end end return finish(execute(aB,aC,aD,aE,nil,aG,
-aY))end local a0=if aT<=4 then iterateFew else generalizedIterator a0(aQ,aW,aX,
-visit)if aZ then return l(aZ,1,aZ.n)end if not a_ then for a1=aP+2,aP+2+aT do aD
-[a1]=nil end end end end elseif aO==72 then aD[aP]=aN[5]/aD[aN[4] ]elseif aO==81
-then aD[aP]=aD[aN[3] ]//aD[aN[4] ]else aD[aP]=aD[aN[3] ]//aN[5]end end end end
-end end if aM then closeCells(aM,1)end return end function aA(aB,aC,aD)local aE,
-aF=aB.numparams,aB.maxstacksize local aG=if aq then{env=aD,threadEnvironment=
+do local aN=aI[aK]local aO,aP=aN[1],aN[2]aK+=1 if aO<33 then if aO<16 then if aO
+<10 then if aO==9 then local aQ=aC[aN[3] ]aD[aP]=aQ[1][aQ[2] ]elseif aO==6 then
+aD[aP]=aD[aN[3] ]elseif aO==5 then aD[aP]=aN[5]elseif aO==0 then elseif aO==3
+then aD[aP]=aN[5]aK=aN[6]elseif aO==7 then local aQ=aN[5]local aR=ag[aQ]if aR==
+nil then aR=(if aG then aG.env else af)[aQ]end if aG and aQ=='getfenv'and aR==u
+then aR=guestGetfenv elseif aG and aQ=='setfenv'and aR==v then aR=guestSetfenv
+end aD[aP]=aR elseif aO==-2 then local aQ=if not aM then aN[15]else nil if not
+aQ then local aR,aS,aT=aN[9],aN[11],aN[13]if aR then aD[aR]=aD[aN[10] ]end if aS
+then aD[aS]=aD[aN[12] ]end if aT then aD[aT]=aD[aN[14] ]end end local aR,aS,aT=
+aN[5],aN[7],aN[8]local aU=ag[aR]if aU==nil then aU=af[aR]end if aS~=nil then aU=
+aU[aS]end if aT~=nil then aU=aU[aT]end if aQ then if not ay then break end local
+aV,aW=aD[aQ],aD[aN[16] ]if aN[4]==2 then aD[aP]=aU(aV,aW)else aD[aP]=aU aU(aV,aW
+)end aK=aN[6]continue end aD[aP]=aU if not ay then break end local aV,aW=aN[3],
+aN[4]if aW==2 then if aV==3 then aD[aP]=aU(aD[aP+1],aD[aP+2])elseif aV==2 then
+aD[aP]=aU(aD[aP+1])elseif aV==4 then aD[aP]=aU(aD[aP+1],aD[aP+2],aD[aP+3])else
+aD[aP]=aU()end else if aV==3 then aU(aD[aP+1],aD[aP+2])elseif aV==2 then aU(aD[
+aP+1])elseif aV==4 then aU(aD[aP+1],aD[aP+2],aD[aP+3])else aU()end end aK=aN[6]
+elseif aO==-1 then aH[3],aH[4],aH[5]=aL,aM,aK-1 return x else(if aG then aG.env
+else af)[aN[5] ]=aD[aP]end else if aO==15 then aD[aP]=aD[aN[3] ][aN[5] ]elseif
+aO==13 then aD[aP]=aD[aN[3] ][aD[aN[4] ] ]elseif aO==10 then local aQ=aC[aN[3] ]
+aQ[1][aQ[2] ]=aD[aP]elseif aO==12 then local aQ,aR,aS=aN[5],aN[7],aN[8]local aT=
+if av then av[aN]else nil local aU if aT then aU=aT[1]elseif am then aU=am[aQ]if
+aR~=nil and aU~=nil then aU=aU[aR]end if aS~=nil and aU~=nil then aU=aU[aS]end
+av[aN]={aU}else aU=ag[aQ]if aU==nil then aU=(if aG then aG.env else af)[aQ]end
+if aR~=nil then aU=aU[aR]end if aS~=nil then aU=aU[aS]end end if aG and aR==nil
+then if aQ=='getfenv'and aU==u then aU=guestGetfenv elseif aQ=='setfenv'and aU==
+v then aU=guestSetfenv end end aD[aP]=aU elseif aO==14 then aD[aN[3] ][aD[aN[4]
+] ]=aD[aP]else if aM then closeCells(aM,aP)end end end else if aO<23 then if aO
+==22 then if ai then interrupt(aD,aF,aB,aC,aK-1,aL)end if aM then closeCells(aM,
+1)end if not ay then return end local aQ=aN[3]if aQ==2 then return aD[aP]elseif
+aQ==1 then return elseif aQ==3 then return aD[aP],aD[aP+1]elseif aQ==4 then
+return aD[aP],aD[aP+1],aD[aP+2]end return l(aD,aP,if aQ==0 then aL else aP+aQ-2)
+elseif aO==21 then if ai then interrupt(aD,aF,aB,aC,aK-1,aL)if not ay then break
+end end local aQ,aR,aS=aD[aP],aN[3],aN[4]if aS==2 then if aR==2 then aD[aP]=aQ(
+aD[aP+1])elseif aR==3 then aD[aP]=aQ(aD[aP+1],aD[aP+2])elseif aR==1 then aD[aP]=
+aQ()elseif aR==4 then aD[aP]=aQ(aD[aP+1],aD[aP+2],aD[aP+3])else aD[aP]=aQ(l(aD,
+aP+1,if aR==0 then aL else aP+aR-1))end elseif aS==1 then if aR==2 then aQ(aD[aP
++1])elseif aR==3 then aQ(aD[aP+1],aD[aP+2])elseif aR==1 then aQ()elseif aR==4
+then aQ(aD[aP+1],aD[aP+2],aD[aP+3])else aQ(l(aD,aP+1,if aR==0 then aL else aP+aR
+-1))end elseif aS==3 then aD[aP],aD[aP+1]=fromArguments(aQ,aD,aP,aR,aL)elseif aS
+==4 then aD[aP],aD[aP+1],aD[aP+2]=fromArguments(aQ,aD,aP,aR,aL)else if aS==0 and
+not aF and aM==nil then local aT=aI[aK]if aT[1]==22 and aT[2]==aP and aT[3]==0
+then return returnIfAlive(fromArguments(aQ,aD,aP,aR,aL))end end local aT=k(
+fromArguments(aQ,aD,aP,aR,aL))if aS==0 then aL=aP+aT.n-1 j(aT,1,aT.n,aP,aD)else
+j(aT,1,aS-1,aP,aD)end end elseif aO==16 then aD[aN[3] ][aN[5] ]=aD[aP]elseif aO
+==17 then aD[aP]=aD[aN[3] ][aN[4] ]elseif aO==20 then local aQ,aR=aD[aN[3] ],aN[
+5]aD[aP+1]=aQ if as then local aS=aI[aK]local aT,aU=aS[3],aS[4]local aV=k(as(aR,
+l(aD,aP+1,if aT==0 then aL else aP+aT-1)))if aV[1]==true then if aU==0 then aL=
+aP+aV.n-2 j(aV,2,aV.n,aP,aD)else j(aV,2,aU,aP,aD)end aK+=1 continue end end
+local aS=aQ[aR]if aS==nil then error(string.format(
+"attempt to call missing method '%s' of %s",tostring(aR),typeof(aQ)),0)end aD[aP
+]=aS elseif aO==19 then local aQ,aR=aN[5],aN[7]local aS=aN[8]local aT=if aG then
+aG.env else af local aU=aS~=nil and au and aT==af local aV=if aU then ax[aS]else
+nil if aV and aG and t[aV[1] ].env~=af then aU,aV=false,nil end local aW=aV~=nil
+if aW then aD[aP]=aV[1]local aX=aV[2]for aY=1,aQ.nups do local aZ,a_=aR[aY],aX[
+aY]if aZ[1]==0 then if not rawequal(a_[1][a_[2] ],aD[aZ[2] ])then aW=false break
+end elseif not rawequal(a_,aC[aZ[2] ])then aW=false break end end end if not aW
+then local aX=if aQ.nups==0 then q else i(aQ.nups)local aY=aA(aQ,aX,aT)aD[aP]=aY
+for aZ=1,aQ.nups do local a_=aR[aZ]local a0,a1=a_[1],a_[2]local a2 if a0==0 then
+a2={nil,3,aD[a1]}a2[1]=a2 elseif a0==1 then if not aM then aM={}end a2=aM[a1]if
+not a2 then a2={aD,a1}aM[a1]=a2 end else a2=aC[a1]end aX[aZ]=a2 end if aU and aV
+==nil then ax[aS]={aY,aX}end end else aD[aN[3] ][aN[4] ]=aD[aP]end else if aO<29
+then if aO==28 then if aD[aP]<=aD[aN[3] ]then aK=aN[6]end elseif aO==24 then if
+ai then interrupt(aD,aF,aB,aC,aK-1,aL)end aK=aN[6]elseif aO==23 then aK=aN[6]
+elseif aO==25 then if aD[aP]then aK=aN[6]end elseif aO==26 then if not aD[aP]
+then aK=aN[6]end else if aD[aP]==aD[aN[3] ]then aK=aN[6]end end else if aO==29
+then if aD[aP]<aD[aN[3] ]then aK=aN[6]end elseif aO==32 then if not(aD[aP]<aD[aN
+[3] ])then aK=aN[6]end elseif aO==30 then if aD[aP]~=aD[aN[3] ]then aK=aN[6]end
+else if not(aD[aP]<=aD[aN[3] ])then aK=aN[6]end end end end end else if aO<44
+then if aO==33 then aD[aP]=aD[aN[3] ]+aD[aN[4] ]elseif aO==39 then aD[aP]=aD[aN[
+3] ]+aN[5]elseif aO==43 then aD[aP]=aD[aN[3] ]%aN[5]elseif aO==41 then aD[aP]=aD
+[aN[3] ]*aN[5]elseif aO==40 then aD[aP]=aD[aN[3] ]-aN[5]elseif aO==34 then aD[aP
+]=aD[aN[3] ]-aD[aN[4] ]elseif aO==35 then aD[aP]=aD[aN[3] ]*aD[aN[4] ]elseif aO
+==37 then aD[aP]=aD[aN[3] ]%aD[aN[4] ]elseif aO==36 then aD[aP]=aD[aN[3] ]/aD[aN
+[4] ]elseif aO==38 then aD[aP]=aD[aN[3] ]^aD[aN[4] ]else aD[aP]=aD[aN[3] ]/aN[5]
+end else if aO<57 then if aO<49 then if aO==48 then aD[aP]=aD[aN[3] ]or aN[5]
+elseif aO==44 then aD[aP]=aD[aN[3] ]^aN[5]elseif aO==45 then aD[aP]=aD[aN[3] ]
+and aD[aN[4] ]elseif aO==46 then aD[aP]=aD[aN[3] ]or aD[aN[4] ]else aD[aP]=aD[aN
+[3] ]and aN[5]end else if aO<53 then if aO==52 then aD[aP]=#aD[aN[3] ]elseif aO
+==49 then local aQ,aR=aN[3],aN[4]local aS=aD[aR]if not aF and aR-aQ>=4 and type(
+aS)=='string'and#aS>=64 then local aT=joinStrings(aD,aQ,aR)if aT then aD[aP]=aT
+continue end end for aT=aR-1,aQ,-1 do aS=aD[aT]..aS end aD[aP]=aS elseif aO==50
+then aD[aP]=not aD[aN[3] ]else aD[aP]=-aD[aN[3] ]end else if aO==54 then aD[aP]=
+m(aN[5])elseif aO==53 then local aQ=aN[5]if aQ==nil then aD[aP]=i(aN[3])else
+local aR=aw[aN]if aR==nil then aR=emptyTableShape(aN[3],aQ)aw[aN]=aR end aD[aP]=
+m(aR)end elseif aO==56 then local aQ=if aJ then aJ[aK]else nil if aQ and aQ(aD)
+then aK=aN[6]continue end local aR,aS,aT=aD[aP],aD[aP+1],aD[aP+2]if type(aR)~=
+'number'then aR=forNumber(aR,'limit')aD[aP]=aR end if type(aS)~='number'then aS=
+forNumber(aS,'step')aD[aP+1]=aS end if type(aT)~='number'then aT=forNumber(aT,
+'index')aD[aP+2]=aT end if not(if aS>0 then aT<=aR else aR<=aT)then aK=aN[6]end
+else local aQ,aR=aN[3],aN[4]j(aD,aQ,if aR==0 then aL else aQ+aR-2,aN[5],aD[aP])
+end end end else if aO<72 then if aO==57 then if ai then interrupt(aD,aF,aB,aC,
+aK-1,aL)if not ay then break end end local aQ,aR=aD[aP+1],aD[aP]local aS=aD[aP+2
+]+aQ aD[aP+2]=aS if(if aQ>0 then aS<=aR else aR<=aS)then aK=aN[6]end elseif aO==
+58 then if ai then interrupt(aD,aF,aB,aC,aK-1,aL)if not ay then break end end
+local aQ,aR,aS=aD[aP],aD[aP+1],aD[aP+2]local aT,aU=aN[3],aP+3 if aT==2 then aD[
+aU],aD[aU+1]=aQ(aR,aS)elseif aT==1 then aD[aU]=aQ(aR,aS)else local aV=k(aQ(aR,aS
+))j(aV,1,aT,aU,aD)end local aV=aD[aU]aD[aP+2]=aV if aV~=nil then aK=aN[6]end
+elseif aO==63 then local aQ=aN[3]if aQ==0 then if not aF and aM==nil then local
+aR=aI[aK]local aS=aR[2]if aR[1]==21 and aR[3]==0 and aR[4]==0 then local aT=aI[
+aK+1]if aT[1]==22 and aT[2]==aS and aT[3]==0 then local aU=aD[aS]local aV=aP-aS-
+1 if not aE then if aV==0 then return returnIfAlive(aU(...))elseif aV==1 then
+return returnIfAlive(aU(aD[aP-1],...))elseif aV==2 then return returnIfAlive(aU(
+aD[aP-2],aD[aP-1],...))elseif aV==3 then return returnIfAlive(aU(aD[aP-3],aD[aP-
+2],aD[aP-1],...))end end if aE and aV<=3 then local aW=aE.first or aB.numparams+
+1 if aV==0 then return returnIfAlive(aU(l(aE,aW,aE.n)))elseif aV==1 then return
+returnIfAlive(aU(aD[aP-1],l(aE,aW,aE.n)))elseif aV==2 then return returnIfAlive(
+aU(aD[aP-2],aD[aP-1],l(aE,aW,aE.n)))else return returnIfAlive(aU(aD[aP-3],aD[aP-
+2],aD[aP-1],l(aE,aW,aE.n)))end end end elseif aR[1]==22 and aR[3]==0 then local
+aT=aP-aS if aT<=1 then if not aE then if aT==0 then return...end return aD[aP-1]
+,...end local aU=aE.first or aB.numparams+1 if aT==0 then return l(aE,aU,aE.n)
+end return aD[aP-1],l(aE,aU,aE.n)end end end if not aE then aE=k(...)aE.first=1
+end local aR=aE.first or aB.numparams+1 local aS=math.max(0,aE.n-aR+1)aL=aP+aS-1
+j(aE,aR,aR+aS-1,aP,aD)else if not aE then if aQ==2 then aD[aP]=...continue
+elseif aQ==3 then aD[aP],aD[aP+1]=...continue elseif aQ==4 then aD[aP],aD[aP+1],
+aD[aP+2]=...continue end aE=k(...)aE.first=1 end local aR=aE.first or aB.
+numparams+1 j(aE,aR,aR+aQ-2,aP,aD)end elseif aO==59 then if type(aD[aP])~=
+'function'then error('attempt to iterate over a '..typeof(aD[aP])..' value',0)
+end aK=aN[6]elseif aO==69 then local aQ=aB.coverage local aR=aQ[aK-1]or aN[5]aQ[
+aK-1]=math.min(8388607,aR+1)else aD[aP]=aN[5]-aD[aN[4] ]end else if aO==77 then
+if(aD[aP]==aN[5])~=aN[4]then aK=aN[6]end elseif aO==76 then local aQ,aR=aD[aP],
+aN[6]aK=aR if at and type(aQ)~='function'then local aS=aB.code[aR]local aT,aU=aS
+[3],aS[6]local aV=prepareGeneric(aD,aP,aQ,aT,not aF and aU<=aR)if aV then local
+aW,aX=aD[aP+1],aD[aP+2]if not aE and aB.usesVarargs then aE=k(...)aE.first=1 end
+local aY={iterationCode(aI,aU,aR),aU,aL,aM}local aZ,a_ aK=aR+1 local function 
+finish(...)if(...)~=x then aZ=k(...)return true end aL,aM=aY[3],aY[4]if aY[5]~=
+aR then aK,a_=aY[5],true return true end return false end local function visit(
+a0,a1,a2,a3,a4)if a0 then aD[aP+2]=a0[1]j(a0,1,aT,aP+3,aD)else aD[aP+2],aD[aP+3]
+=a1,a1 if aT>=2 then aD[aP+4]=a2 end if aT>=3 then aD[aP+5]=a3 end if aT>=4 then
+aD[aP+6]=a4 end end return finish(execute(aB,aC,aD,aE,nil,aG,aY))end local a0=if
+aT<=4 then iterateFew else generalizedIterator a0(aQ,aW,aX,visit)if aZ then
+return l(aZ,1,aZ.n)end if not a_ then for a1=aP+2,aP+2+aT do aD[a1]=nil end end
+end end elseif aO==72 then aD[aP]=aN[5]/aD[aN[4] ]elseif aO==81 then aD[aP]=aD[
+aN[3] ]//aD[aN[4] ]else aD[aP]=aD[aN[3] ]//aN[5]end end end end end end if aM
+then closeCells(aM,1)end return end function aA(aB,aC,aD)local aE,aF=aB.
+numparams,aB.maxstacksize local aG=if aq then{env=aD,threadEnvironment=
 threadEnvironment}else nil local aH=ao[aB]if aH and aH[1]=='forward'then if not
 az then az={ay}end return g.bindForward(aH,aE,aC,az,returnIfAlive)elseif aH and
 aH[1]=='recurrence'then local aI,aJ,aK,aL=aH[2],aH[3],aH[4],aH[5]local function 
@@ -880,28 +881,23 @@ aL return execute(aB,aC,aM,nil,nil,nil,nil,...)end end end local function
 wrapped(...)local aI=i(aF)local aJ if aB.usesVarargs then aJ=k(...)j(aJ,1,aE,1,
 aI)elseif aE==1 then aI[1]=...elseif aE==2 then aI[1],aI[2]=...elseif aE==3 then
 aI[1],aI[2],aI[3]=...elseif aE==4 then aI[1],aI[2],aI[3],aI[4]=...elseif aE>4
-then j(k(...),1,aE,1,aI)end if not al then return execute(aB,aC,aI,aJ,nil,aG)end
-local aK={pc=0,top=0,name=''}if not ac.errorHandling and not ak then return
-execute(aB,aC,aI,aJ,aK,aG)end local aL=k(pcall(execute,aB,aC,aI,aJ,aK,aG))if aL[
-1]then return l(aL,2,aL.n)end local aM=aL[2]if ak then ak(aM,aI,aK,aB,aa,aC)end
-if ac.errorHandling and type(aM)=='string'then local aN=if aB.lines then aB.
-lines[aK.pc]else nil aM=string.format('%s:%s (PC %d, %s): %s',aB.debugname or
-'<chunk>',aN or'?',aK.pc,aK.name or'?',aM)end error(aM,0)end if aG then t[
-wrapped]=aG end return wrapped end local aB=aA(aa.main,q,af)s[aB]=aa return aB,
-function()ay=false if az then az[1]=false end end end local function getcoverage
-(aa,ab,ac)local ad=if r[aa]then aa else s[aa]if not ad then error(
+then j(k(...),1,aE,1,aI)end local aK=if al then{pc=0,top=0,name=''}else nil
+return execute(aB,aC,aI,aJ,aK,aG)end if aG then t[wrapped]=aG end return wrapped
+end local aB=aA(aa.main,q,af)s[aB]=aa return aB,function()ay=false if az then az
+[1]=false end end end local function getcoverage(aa,ab,ac)local ad=if r[aa]then
+aa else s[aa]if not ad then error(
 [[expected a module returned by deserialize or a chunk returned by load]])end if
 type(ac)~='function'then error('expected a coverage callback')end local ae=if ab
 ==nil then ad.main else ad.protos[ab]if ae==nil then error('invalid prototype')
 end local af=-1 local function maxCoverageLine(ag)if not ag.lines then error(
 'prototype has no line information')end for ah,ai in ag.lines do af=math.max(af,
 ai)end for ah,ai in ag.children do maxCoverageLine(ai)end end local function 
-report(ag,ah)local ai={}for aj,ak in ag.code do if ak[1]==69 then local al=ag.
-lines[ag.wordpc[aj] ]ai[al]=math.max(ai[al]or 0,ag.coverage[aj]or ak[5])end end
-ac(ag.debugname,ag.linedefined,ah,ai,af)for aj,ak in ag.children do report(ak,ah
-+1)end end maxCoverageLine(ae)report(ae,0)end return table.freeze({latestVersion
-=e.latestVersion,load=load,deserialize=deserialize,newsettings=newsettings,
-validatesettings=validatesettings,getcoverage=getcoverage,luau_load=load,
-luau_deserialize=deserialize,luau_newsettings=newsettings,luau_validatesettings=
-validatesettings,luau_getcoverage=getcoverage,lua_load=load,lua_deserialize=
-deserialize})
+report(ag,ah)local ai={}local aj=ag.coverage if aj then for ak,al in ag.code do
+if al[1]==69 then local am=ag.lines[ag.wordpc[ak] ]ai[am]=math.max(ai[am]or 0,aj
+[ak]or al[5])end end end ac(ag.debugname,ag.linedefined,ah,ai,af)for ak,al in ag
+.children do report(al,ah+1)end end maxCoverageLine(ae)report(ae,0)end return
+table.freeze({latestVersion=e.latestVersion,load=load,deserialize=deserialize,
+newsettings=newsettings,validatesettings=validatesettings,getcoverage=
+getcoverage,luau_load=load,luau_deserialize=deserialize,luau_newsettings=
+newsettings,luau_validatesettings=validatesettings,luau_getcoverage=getcoverage,
+lua_load=load,lua_deserialize=deserialize})

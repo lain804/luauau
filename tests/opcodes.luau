@@ -1,4 +1,6 @@
-local VM = require((...) or "../Luauau")
+local modulePath, buildMode = ...
+local VM = require(modulePath or "../Luauau")
+local debugBuild = buildMode ~= "release"
 
 local function fixture(version, stack, params, words, strings, constants)
 	local header = if version == 3 then "\003" else string.char(version, 3)
@@ -22,6 +24,7 @@ end
 local function check(bytes, expectedTrace, expectedResult, ...)
 	local module = VM.deserialize(bytes, {bytecodeVersion = string.byte(bytes)})
 	assert(VM.load(module)(...) == expectedResult)
+	if not debugBuild then return end
 	local steps = {}
 	local run = VM.load(module, nil, {
 		callHooks = {stepHook = function(_, info)
@@ -70,7 +73,7 @@ mt.__index = function(self, key)
 	end
 end
 check(userdataAccess, "SETUDATAKS,GETUDATAKS,NAMECALLUDATA,CALL,RETURN", 42, receiver, 21)
-assert(table.concat(access, ",") == "set,value,double,set,value,double")
+assert(table.concat(access, ",") == (if debugBuild then "set,value,double,set,value,double" else "set,value,double"))
 
 local nativeNamecall = VM.load(VM.deserialize(userdataAccess), {}, {
 	useNativeNamecall = true,

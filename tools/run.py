@@ -151,8 +151,8 @@ def main():
     if args.mode == "bench" and "native" not in args.engines:
         parser.error("benchmarks require the native engine for checksum verification")
     if args.opcode_coverage and (args.mode != "test" or args.engines[0] != "native"
-                                 or not {"luauau", "bundle", "candidate"}.intersection(args.engines)):
-        parser.error("--opcode-coverage requires test mode with native first and a Luauau engine")
+                                 or not {"luauau", "candidate"}.intersection(args.engines)):
+        parser.error("--opcode-coverage requires test mode with native first and a debug Luauau engine")
     for optimization in args.optimization or ([0, 1, 2] if args.mode == "test" else [2]):
         for index in range(args.processes):
             ordered = paths

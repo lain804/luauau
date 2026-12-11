@@ -311,6 +311,7 @@ local function translate(proto, wordAt: (number) -> number, wordCount: number, r
 			elseif op == 69 then -- COVERAGE
 				k = extract(word, 8, 24)
 				verify(k <= 0x7FFFFF, "invalid coverage counter")
+				proto.coverage = proto.coverage or {}
 			elseif op == 71 or op == 72 then -- SUBRK, DIVRK
 				a, c, k = register(a), register(c), constant(b, 2)
 			elseif op >= 77 and op <= 80 then -- JUMPXEQK
@@ -633,20 +634,25 @@ local function parse(input, options)
 		local locals, upvalueNames
 		if boolean() then
 			local localCount = count(4)
-			locals = table.create(localCount)
+			if _G.LUAUAU_DEBUG ~= false then locals = table.create(localCount) end
 			for i = 1, localCount do
 				local name, first, last, register = stringRef(false), unsigned(), unsigned(), byte()
 				verify(first <= last and last <= wordCount and register < maxstacksize, "invalid debug local")
-				locals[i] = table.freeze({name, first + 1, last + 1, register + 1})
+				if _G.LUAUAU_DEBUG ~= false then
+					locals[i] = table.freeze({name, first + 1, last + 1, register + 1})
+				end
 			end
-			table.freeze(locals)
 			local upvalueCount = count(1)
 			verify(upvalueCount == nups, "invalid debug upvalue count")
-			upvalueNames = table.create(upvalueCount)
+			if _G.LUAUAU_DEBUG ~= false then upvalueNames = table.create(upvalueCount) end
 			for i = 1, upvalueCount do
-				upvalueNames[i] = stringRef(false)
+				local name = stringRef(false)
+				if _G.LUAUAU_DEBUG ~= false then upvalueNames[i] = name end
 			end
-			table.freeze(upvalueNames)
+			if _G.LUAUAU_DEBUG ~= false then
+				table.freeze(locals)
+				table.freeze(upvalueNames)
+			end
 		end
 
 		local feedback
@@ -687,12 +693,12 @@ local function parse(input, options)
 			usesVarargs = false,
 			linedefined = linedefined,
 			debugname = if protoId == protoCount and debugname == "" then "(main)" else debugname,
-			locals = locals,
-			upvalueNames = upvalueNames,
 			children = table.freeze(children),
 			constants = table.freeze(constants),
-			coverage = {},
 		}
+		if _G.LUAUAU_DEBUG ~= false then
+			proto.locals, proto.upvalueNames = locals, upvalueNames
+		end
 		translate(proto, wordAt, wordCount, rawLines, kinds, importPaths, feedback, version, options.decodeOp)
 		protos[protoId] = table.freeze(proto)
 	end

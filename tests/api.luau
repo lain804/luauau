@@ -1,5 +1,6 @@
 local modulePath, buildMode = ...
 local VM = require(modulePath or "../Luauau")
+local debugBuild = buildMode ~= "release"
 
 -- Version 3, one prototype with COVERAGE and RETURN on lines 9 and 10.
 local bytes = string.char(3, 0, 1, 1, 0, 0, 0, 2)
@@ -11,9 +12,8 @@ local badSettings = {reuseClosures = 1}
 local valid, settingsError = pcall(VM.validatesettings, badSettings)
 assert(not valid and string.find(settingsError, "invalid setting reuseClosures", 1, true))
 if buildMode then
-	local release = buildMode == "release"
-	assert(pcall(VM.deserialize, bytes, badSettings) == release)
-	assert(pcall(VM.load, VM.deserialize(bytes), {}, badSettings) == release)
+	assert(pcall(VM.deserialize, bytes, badSettings) == not debugBuild)
+	assert(pcall(VM.load, VM.deserialize(bytes), {}, badSettings) == not debugBuild)
 end
 for _, input in {bytes, buffer.fromstring(bytes)} do
 	for _, load in {VM.load, VM.luau_load, VM.lua_load} do
@@ -25,13 +25,14 @@ local steps, interrupts = 0, 0
 local run, close = VM.load(VM.deserialize(buffer.fromstring(bytes)), {}, {
 	bytecodeVersion = 3,
 	callHooks = {
-		stepHook = function(_, info)
+		stepHook = if debugBuild then function(_, info)
 			steps += 1
 			assert(info.pc == if steps % 2 == 1 then 1 else 2)
 			assert(info.name == if info.pc == 1 then "COVERAGE" else "RETURN")
-		end,
-		interruptHook = function()
+		end else nil,
+		interruptHook = function(_, info)
 			interrupts += 1
+			assert(info.name == "RETURN" and info.pc == 2 and info.top == 0)
 		end,
 	},
 })
@@ -39,7 +40,7 @@ run()
 run()
 close()
 run()
-assert(steps == 4 and interrupts == 2)
+assert(steps == (if debugBuild then 4 else 0) and interrupts == 2)
 VM.getcoverage(run, nil, function(_, _, depth, counts, maxLine)
 	assert(depth == 0 and counts[9] == 2 and maxLine == 10)
 end)
@@ -57,6 +58,13 @@ end)
 assert(not pcall(VM.getcoverage, function() end, nil, function() end))
 assert(VM.deserialize == VM.luau_deserialize and VM.deserialize == VM.lua_deserialize)
 local coverageModule = VM.deserialize(bytes)
+local uninstrumented = VM.deserialize(bytes:sub(1, 8) .. string.pack("<I4", 0) .. bytes:sub(13))
+assert(uninstrumented.main.coverage == nil)
+local runUninstrumented = VM.load(uninstrumented)
+runUninstrumented()
+VM.getcoverage(runUninstrumented, nil, function(_, _, depth, counts, maxLine)
+	assert(depth == 0 and next(counts) == nil and maxLine == 10)
+end)
 local countFirst, stopFirst = VM.load(coverageModule)
 local countSecond = VM.luau_load(coverageModule)
 countFirst()
@@ -70,19 +78,30 @@ for _, target in {coverageModule, countSecond} do
 end
 
 local marker = {}
-local panic = false
-local fail = VM.load(coverageModule, {}, {
-	errorHandling = true,
-	callHooks = {
-		stepHook = function() error(marker, 0) end,
-		panicHook = function(message)
-			assert(message == marker)
-			panic = true
-		end,
-	},
-})
-local ok, message = pcall(fail)
-assert(not ok and message == marker and panic)
+if debugBuild then
+	local panic = false
+	local fail = VM.load(coverageModule, {}, {
+		errorHandling = true,
+		callHooks = {
+			stepHook = function() error(marker, 0) end,
+			panicHook = function(message)
+				assert(message == marker)
+				panic = true
+			end,
+		},
+	})
+	local ok, message = pcall(fail)
+	assert(not ok and message == marker and panic)
+else
+	for _, options in {
+		{errorHandling = true},
+		{callHooks = {stepHook = function() end}},
+		{callHooks = {panicHook = function() end}},
+	} do
+		local ok, message = pcall(VM.load, coverageModule, {}, options)
+		assert(not ok and string.find(message, "require a debug build", 1, true))
+	end
+end
 
 -- Version 3 code for return finish(), with an open-result CALL and RETURN.
 local tail = string.char(3, 1, 6) .. "finish"
@@ -90,6 +109,18 @@ local tail = string.char(3, 1, 6) .. "finish"
 	.. string.pack("<I4I4I4I4", 7, 0, 21 + 65536, 22)
 	.. string.char(1, 3, 1, 0, 0, 0, 0, 0, 0)
 local tailModule = VM.deserialize(tail)
+local withLocals = tail:sub(1, -3) .. string.char(1, 1, 1, 0, 4, 0, 0, 0)
+local debugProto = VM.deserialize(withLocals).main
+if debugBuild then
+	assert(debugProto.locals[1][1] == "finish" and #debugProto.upvalueNames == 0)
+else
+	assert(debugProto.locals == nil and debugProto.upvalueNames == nil)
+end
+local badLocal = tail:sub(1, -3) .. string.char(1, 1, 1, 0, 5, 0, 0, 0)
+local validLocal, localError = pcall(VM.deserialize, badLocal)
+assert(not validLocal and string.find(localError, "invalid debug local", 1, true))
+local rawError, rawMessage = pcall(VM.load(tailModule, {finish = function() error(marker, 0) end}))
+assert(not rawError and rawMessage == marker)
 
 -- The decoder receives the instruction word, including operands, and skips AUX.
 local encoded = string.gsub(tail, "\007\000\000\000", "\248\000\000\000", 1)
@@ -131,7 +162,7 @@ local stoppedFromHook, closeFromHook = VM.load(tailModule, {
 	finish = function() error("called after close") end,
 }, {
 	callHooks = {interruptHook = function(_, info)
-		assert(info.name == "CALL")
+		assert(info.name == "CALL" and info.pc == 3 and info.top == 0)
 		stopFromHook()
 	end},
 })
@@ -139,14 +170,15 @@ stopFromHook = closeFromHook
 assert(select("#", stoppedFromHook()) == 0)
 
 local opcodes = {}
+local traceHook = if debugBuild then "stepHook" else "interruptHook"
 local tracedTail = VM.load(tailModule, {finish = function() return nil, 5, nil end}, {
-	callHooks = {stepHook = function(_, info)
+	callHooks = {[traceHook] = function(_, info)
 		opcodes[#opcodes + 1] = info.name
 	end},
 })
 local result = table.pack(tracedTail())
 assert(result.n == 3 and result[2] == 5)
-assert(table.concat(opcodes, ",") == "GETGLOBAL,CALL,RETURN")
+assert(table.concat(opcodes, ",") == (if debugBuild then "GETGLOBAL,CALL,RETURN" else "CALL,RETURN"))
 
 local forwarding = string.char(3, 1, 6) .. "finish"
 	.. string.char(1, 2, 0, 0, 1, 6)
@@ -182,11 +214,11 @@ assert(select("#", apply(function() error("closed before call") end, closedDurin
 
 local trace = {}
 local tracedForward = VM.load(forwardPlan, {}, {
-	callHooks = {stepHook = function(_, info) trace[#trace + 1] = info.name end},
+	callHooks = {[traceHook] = function(_, info) trace[#trace + 1] = info.name end},
 })
 local forwarded = table.pack(tracedForward(function(...) return ... end, 4, nil, "value", nil))
 assert(forwarded.n == 4 and forwarded[1] == -4 and forwarded[3] == "value")
-assert(table.concat(trace, ",") == "PREPVARARGS,MOVE,MINUS,GETVARARGS,CALL,RETURN")
+assert(table.concat(trace, ",") == (if debugBuild then "PREPVARARGS,MOVE,MINUS,GETVARARGS,CALL,RETURN" else "CALL,RETURN"))
 
 local coveredBytecode = string.char(3, 0, 1, 5, 2, 0, 1, 7)
 	.. forwardInstructions:sub(1, 4) .. string.pack("<I4", 69) .. forwardInstructions:sub(5)
@@ -221,7 +253,7 @@ assert(index == 2 and a == 9 and b == 29 and c == 22 and d == 9 and scratch == n
 
 local loopSteps = 0
 local tracedRotate = VM.load(rotation, {}, {
-	callHooks = {stepHook = function(_, info)
+	callHooks = {[traceHook] = function(_, info)
 		if info.name == "FORNLOOP" then loopSteps += 1 end
 	end},
 })

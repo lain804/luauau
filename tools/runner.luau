@@ -284,7 +284,8 @@ local function test(engines, cases, opcodeCoverage)
 			end
 			local ok, result = pcall(function()
 				if exports then
-					local config = if trace and not engineName:match("^fiu") then traced else settings(engine)
+					local config = if trace and engineName ~= "bundle" and not engineName:match("^fiu")
+						then traced else settings(engine)
 					return pack(exports.luau_load(decode(exports, bytes, config), env, config)())
 				end
 				return pack((if needsEnv then setfenv(native, env) else native)())

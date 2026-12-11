@@ -356,6 +356,12 @@ local function emptyTableShape(arraySize, capacity)
 	return shape
 end
 
+local function updateHookRecord(record, proto, pc, top)
+	record.pc = proto.wordpc[pc]
+	record.top = top - 1
+	record.name = Loader.opNames[proto.opcodes[pc] + 1]
+end
+
 local function load(module, environment, options)
 	local prepared = preparedModules[module]
 	if not prepared then error("expected a module returned by deserialize") end
@@ -379,8 +385,15 @@ local function load(module, environment, options)
 	end
 	local extensions = options.extensions or EMPTY
 	local hooks = options.callHooks or EMPTY
-	local stepHook, interruptHook, panicHook = hooks.stepHook, hooks.interruptHook, hooks.panicHook
-	local trace = options.errorHandling or stepHook or interruptHook or panicHook
+	local interruptHook = hooks.interruptHook
+	local stepHook, panicHook
+	local trace = interruptHook
+	if _G.LUAUAU_DEBUG ~= false then
+		stepHook, panicHook = hooks.stepHook, hooks.panicHook
+		trace = options.errorHandling or stepHook or interruptHook or panicHook
+	elseif options.errorHandling or hooks.stepHook or hooks.panicHook then
+		error("stepHook, panicHook, and errorHandling require a debug build")
+	end
 	local staticImports = if options.useImportConstants then options.staticEnvironment or EMPTY else nil
 	local loopPlans = if trace then EMPTY else prepared[1]
 	local callPlans = if trace then EMPTY else prepared[2]
@@ -412,6 +425,11 @@ local function load(module, environment, options)
 		return
 	end
 
+	local function interrupt(registers, record, proto, upvalues, pc, top)
+		if _G.LUAUAU_DEBUG == false then updateHookRecord(record, proto, pc, top) end
+		interruptHook(registers, record, proto, module, upvalues)
+	end
+
 	local function execute(proto, upvalues, registers, passed, debugging, frame, iteration, ...)
 		local code, loops = importPlans[proto] or proto.code, loopPlans[proto]
 		local pc, top = 1, proto.maxstacksize
@@ -422,10 +440,8 @@ local function load(module, environment, options)
 		while alive do
 			local ins = code[pc]
 			local op, a = ins[1], ins[2]
-			if debugging then
-				debugging.pc = proto.wordpc[pc]
-				debugging.top = top - 1
-				debugging.name = Loader.opNames[proto.opcodes[pc] + 1]
+			if _G.LUAUAU_DEBUG ~= false and debugging then
+				updateHookRecord(debugging, proto, pc, top)
 				if stepHook then
 					stepHook(registers, debugging, proto, module, upvalues)
 					if not alive then break end
@@ -555,7 +571,7 @@ local function load(module, environment, options)
 				else
 					if op < 23 then
 						if op == 22 then -- RETURN
-							if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
+							if interruptHook then interrupt(registers, debugging, proto, upvalues, pc - 1, top) end
 							if open then closeCells(open, 1) end
 							if not alive then return end
 							local b = ins[3]
@@ -571,7 +587,7 @@ local function load(module, environment, options)
 							return unpack(registers, a, if b == 0 then top else a + b - 2)
 						elseif op == 21 then -- CALL
 							if interruptHook then
-								interruptHook(registers, debugging, proto, module, upvalues)
+								interrupt(registers, debugging, proto, upvalues, pc - 1, top)
 								if not alive then break end
 							end
 							local f, b, c = registers[a], ins[3], ins[4]
@@ -705,7 +721,7 @@ local function load(module, environment, options)
 							if op == 28 then -- JUMPIFLE
 								if registers[a] <= registers[ins[3]] then pc = ins[6] end
 							elseif op == 24 then -- JUMPBACK / JUMPX
-								if interruptHook then interruptHook(registers, debugging, proto, module, upvalues) end
+								if interruptHook then interrupt(registers, debugging, proto, upvalues, pc - 1, top) end
 								pc = ins[6]
 							elseif op == 23 then -- JUMP
 								pc = ins[6]
@@ -835,7 +851,7 @@ local function load(module, environment, options)
 						if op < 72 then
 							if op == 57 then -- FORNLOOP
 								if interruptHook then
-									interruptHook(registers, debugging, proto, module, upvalues)
+									interrupt(registers, debugging, proto, upvalues, pc - 1, top)
 									if not alive then break end
 								end
 								local step, limit = registers[a + 1], registers[a]
@@ -844,7 +860,7 @@ local function load(module, environment, options)
 								if (if step > 0 then index <= limit else limit <= index) then pc = ins[6] end
 							elseif op == 58 then -- FORGLOOP
 								if interruptHook then
-									interruptHook(registers, debugging, proto, module, upvalues)
+									interrupt(registers, debugging, proto, upvalues, pc - 1, top)
 									if not alive then break end
 								end
 								local it, state, control = registers[a], registers[a + 1], registers[a + 2]
@@ -1156,22 +1172,19 @@ local function load(module, environment, options)
 				move(pack(...), 1, params, 1, registers)
 			end
 
-			if not trace then
-				return execute(proto, upvalues, registers, passed, nil, frame)
+			local debugging = if trace then {pc = 0, top = 0, name = ""} else nil
+			if _G.LUAUAU_DEBUG ~= false and trace and (options.errorHandling or panicHook) then
+				local results = pack(pcall(execute, proto, upvalues, registers, passed, debugging, frame))
+				if results[1] then return unpack(results, 2, results.n) end
+				local message = results[2]
+				if panicHook then panicHook(message, registers, debugging, proto, module, upvalues) end
+				if options.errorHandling and type(message) == "string" then
+					local line = if proto.lines then proto.lines[debugging.pc] else nil
+					message = string.format("%s:%s (PC %d, %s): %s", proto.debugname or "<chunk>", line or "?", debugging.pc, debugging.name or "?", message)
+				end
+				error(message, 0)
 			end
-			local debugging = {pc = 0, top = 0, name = ""}
-			if not options.errorHandling and not panicHook then
-				return execute(proto, upvalues, registers, passed, debugging, frame)
-			end
-			local results = pack(pcall(execute, proto, upvalues, registers, passed, debugging, frame))
-			if results[1] then return unpack(results, 2, results.n) end
-			local message = results[2]
-			if panicHook then panicHook(message, registers, debugging, proto, module, upvalues) end
-			if options.errorHandling and type(message) == "string" then
-				local line = if proto.lines then proto.lines[debugging.pc] else nil
-				message = string.format("%s:%s (PC %d, %s): %s", proto.debugname or "<chunk>", line or "?", debugging.pc, debugging.name or "?", message)
-			end
-			error(message, 0)
+			return execute(proto, upvalues, registers, passed, debugging, frame)
 		end
 		if frame then frames[wrapped] = frame end
 		return wrapped
@@ -1199,10 +1212,13 @@ local function getcoverage(input, protoid, callback)
 	end
 	local function report(proto, depth)
 		local hits = {}
-		for pc, ins in proto.code do
-			if ins[1] == 69 then
-				local line = proto.lines[proto.wordpc[pc]]
-				hits[line] = math.max(hits[line] or 0, proto.coverage[pc] or ins[5])
+		local coverage = proto.coverage
+		if coverage then
+			for pc, ins in proto.code do
+				if ins[1] == 69 then
+					local line = proto.lines[proto.wordpc[pc]]
+					hits[line] = math.max(hits[line] or 0, coverage[pc] or ins[5])
+				end
 			end
 		end
 		callback(proto.debugname, proto.linedefined, depth, hits, maxLine)

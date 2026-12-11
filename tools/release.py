@@ -94,8 +94,8 @@ def main():
          "--luau", args.luau, "--compiler", args.compiler])
     run([*test, "--compiler", args.compiler, "--engines", "native", "bundle"])
     run([*test, "--compiler", args.compiler, "--engines", "native", "luauau", "bundle", "-O", "2", "-g", "0"])
-    run([args.luau, "tests/api.luau", "-a", "../dist/Luauau"])
-    run([args.luau, "tests/opcodes.luau", "-a", "../dist/Luauau"])
+    run([args.luau, "tests/api.luau", "-a", "../dist/Luauau", "release"])
+    run([args.luau, "tests/opcodes.luau", "-a", "../dist/Luauau", "release"])
 
     if args.historical_compilers:
         for version, (release, flags) in HISTORICAL.items():

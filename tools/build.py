@@ -77,7 +77,7 @@ def main():
     parser.add_argument("--darklua", default="darklua")
     parser.add_argument("--compiler", default="luau-compile")
     parser.add_argument("--luau", default="luau")
-    parser.add_argument("--debug", action="store_true", help="build a separate bundle with settings assertions")
+    parser.add_argument("--debug", action="store_true", help="build a separate bundle with assertions and diagnostics")
     parser.add_argument("--check", action="store_true", help="verify the selected bundle is reproducible")
     args = parser.parse_args()
     build(args.darklua, args.compiler, args.luau, args.check, args.debug)
