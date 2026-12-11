@@ -18,4 +18,22 @@ local function piece(name)
 end
 assert(join(piece("a"), piece("b"), "c", "", piece("d"), suffix) == "abcd" .. suffix)
 assert(table.concat(trace) == "dba")
+
+local function eight(a, b, c, d, e, f, g, h)
+	return a .. b .. c .. d .. e .. f .. g .. h
+end
+for width = 60, 68 do
+	local tail = string.rep("\0", width)
+	local parts = {"", "x", "\255", "ab", "", "cd", "z", tail}
+	for i = 1, 8 do
+		local original = parts[i]
+		assert(eight(table.unpack(parts)) == table.concat(parts))
+		local marker = {}
+		parts[i] = setmetatable(marker, {__concat = function(left, right)
+			return if left == marker then original .. right else left .. original
+		end})
+		assert(eight(table.unpack(parts)) == "x\255abcdz" .. tail)
+		parts[i] = original
+	end
+end
 return #expected

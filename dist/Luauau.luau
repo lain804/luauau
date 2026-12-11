@@ -585,7 +585,8 @@ end end end local e=a.a()local f=a.c()local g=a.d()local h=a.e()local i,j,k,l,m=
 table.create,table.move,table.pack,table.unpack,table.clone local n,o=coroutine.
 resume,coroutine.yield local p=table.concat local function joinStrings(q,r,s)
 local t=0 for u=r,s do local v=q[u]if type(v)~='string'then return nil end t+=#v
-end if t<=2^24 then return p(q,'',r,s)end return nil end local function 
+end if t<=2^24 then if s-r==7 then return q[r]..q[r+1]..q[r+2]..q[r+3]..q[r+4]..
+q[r+5]..q[r+6]..q[s]end return p(q,'',r,s)end return nil end local function 
 newsettings()return{errorHandling=false,generalizedIteration=true,reuseClosures=
 true,callHooks={},extensions={}}end local function checkSettings(q)if type(q)~=
 'table'then return false,'expected a settings table'end for r,s in{'extensions',

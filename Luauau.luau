@@ -15,6 +15,10 @@ local function joinStrings(registers, first, last)
 		length += #value
 	end
 	if length <= 2^24 then
+		if last - first == 7 then
+			return registers[first] .. registers[first + 1] .. registers[first + 2] .. registers[first + 3]
+				.. registers[first + 4] .. registers[first + 5] .. registers[first + 6] .. registers[last]
+		end
 		return concat(registers, "", first, last)
 	end
 	return nil
